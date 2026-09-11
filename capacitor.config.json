@@ -1,0 +1,9 @@
+{
+  "appId": "com.lutan.asciicam",
+  "appName": "ASCII CAM",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "ios": {
+    "contentInset": "automatic"
+  }
+}

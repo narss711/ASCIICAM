@@ -1,0 +1,17 @@
+{
+  "name": "ASCII CAM",
+  "short_name": "ASCII CAM",
+  "description": "A retro camera that captures ASCII-filtered photos and videos.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#11100d",
+  "theme_color": "#11100d",
+  "icons": [
+    {
+      "src": "./assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

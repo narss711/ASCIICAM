@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">ASCII CAM</title>
+  <desc id="desc">Retro camera icon with ASCII characters.</desc>
+  <rect width="512" height="512" rx="72" fill="#11100d"/>
+  <rect x="72" y="142" width="368" height="252" rx="32" fill="#1d1a13" stroke="#ffbd4a" stroke-width="18"/>
+  <rect x="116" y="106" width="104" height="54" rx="18" fill="#ffbd4a"/>
+  <circle cx="256" cy="268" r="82" fill="#050504" stroke="#f1d49b" stroke-width="22"/>
+  <circle cx="256" cy="268" r="34" fill="#ffbd4a"/>
+  <text x="256" y="460" fill="#f1d49b" font-family="Courier New, monospace" font-size="56" font-weight="700" text-anchor="middle">ASCII</text>
+</svg>
