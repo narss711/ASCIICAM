@@ -2,6 +2,7 @@ node_modules/
 ios/DerivedData/
 DerivedData/
 build/
+release/*.zip
 .DS_Store
 *.xcuserstate
 *.xcworkspace/xcuserdata/
