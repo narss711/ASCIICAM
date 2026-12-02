@@ -1,0 +1,11 @@
+ASCII CAM does not require an account or login.
+
+To test the app:
+1. Allow Camera access when prompted.
+2. Use the Photo/Video control at the bottom to switch capture mode.
+3. Tap the FILTER control or swipe the vertical filter wheel to choose a visual style.
+4. Adjust CELL and CONTRAST with the two dials.
+5. In Photo mode, tap the shutter button to save a filtered image. In Video mode, tap the red record button to start and stop recording.
+6. Allow Add Photos access when prompted so the result can be saved to the Photos library.
+
+The app processes camera frames on device. It has no account system, analytics, advertising, tracking, purchases, or external backend. The optional setting to keep original media saves an additional unfiltered copy only when the user captures media.

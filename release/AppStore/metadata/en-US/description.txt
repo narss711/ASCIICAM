@@ -1,0 +1,22 @@
+ASCII CAM turns your camera into a live retro art studio.
+
+See every shot transformed in real time, then capture a filtered photo or record a filtered video directly to your Photos library. The focused camera interface combines expressive digital effects with tactile controls inspired by classic CRT displays and vintage imaging hardware.
+
+FEATURES
+
+• Live filtered camera preview
+• Photo and video capture
+• 15 visual styles: Characters, Dither, Block, Dots, Mixed, Pixel Art, Mosaic, LEGO, Cross, Diamond, Lines, Diagonal, Braille, Voxel, and Disco
+• Color and monochrome rendering
+• Five recommended monochrome colors plus your own custom colors
+• Adjustable cell size, contrast, brightness, dither, saturation, and source-image blend
+• Native camera lens selection and front/rear camera switching
+• Flash controls for supported cameras
+• Optional unfiltered preview window
+• Option to save the original photo or video alongside the filtered result
+
+PRIVACY BY DESIGN
+
+Camera processing happens on your device. ASCII CAM does not require an account and does not collect or transmit personal data.
+
+Point, tune, and capture a different view of the everyday.

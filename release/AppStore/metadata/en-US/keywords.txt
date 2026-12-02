@@ -1,0 +1,1 @@
+retro,camera,pixel,dither,mosaic,character,video,photo,art,braille,voxel,8bit,CRT

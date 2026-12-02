@@ -1,0 +1,1 @@
+Adds a faster color control panel, random and custom palettes, and saved palette management.

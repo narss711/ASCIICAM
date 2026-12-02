@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreImage
 import Photos
+import SwiftUI
 import UIKit
 
 enum ASCIIStyle: CaseIterable {
@@ -38,6 +39,81 @@ enum ASCIIStyle: CaseIterable {
         case .voxel: return "Voxel"
         case .disco: return "Disco"
         }
+    }
+
+    var icon: UIImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        format.scale = 2
+        return UIGraphicsImageRenderer(size: CGSize(width: 28, height: 28), format: format).image { renderer in
+            let context = renderer.cgContext
+            context.setFillColor(UIColor.black.cgColor)
+            context.setStrokeColor(UIColor.black.cgColor)
+            context.setLineWidth(2)
+            context.setLineCap(.square)
+
+            func square(_ x: CGFloat, _ y: CGFloat, _ size: CGFloat = 5) {
+                context.fill(CGRect(x: x, y: y, width: size, height: size))
+            }
+            func dot(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat = 2.5) {
+                context.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+            }
+            func line(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
+                context.move(to: CGPoint(x: x1, y: y1))
+                context.addLine(to: CGPoint(x: x2, y: y2))
+                context.strokePath()
+            }
+
+            switch self {
+            case .characters:
+                let font = UIFont.monospacedSystemFont(ofSize: 21, weight: .black)
+                ("A" as NSString).draw(at: CGPoint(x: 5, y: 1), withAttributes: [.font: font, .foregroundColor: UIColor.black])
+            case .dither:
+                for row in 0..<4 { for col in 0..<4 where (row + col).isMultiple(of: 2) {
+                    square(CGFloat(col) * 6 + 3, CGFloat(row) * 6 + 3)
+                }}
+            case .block:
+                square(3, 3, 10); square(15, 3, 10); square(3, 15, 10); square(15, 15, 10)
+            case .dots:
+                for row in 0..<3 { for col in 0..<3 { dot(CGFloat(col) * 9 + 5, CGFloat(row) * 9 + 5, 2) }}
+            case .mixed:
+                square(3, 3, 9); dot(19, 7); line(3, 20, 12, 20); dot(20, 20, 4)
+            case .pixelArt:
+                [CGRect(x: 4, y: 4, width: 10, height: 8), CGRect(x: 14, y: 12, width: 10, height: 8), CGRect(x: 8, y: 20, width: 8, height: 4)].forEach { context.fill($0) }
+            case .mosaic:
+                square(3, 3, 7); square(13, 3, 12); square(3, 13, 12); square(18, 18, 7)
+            case .lego:
+                context.stroke(CGRect(x: 3, y: 9, width: 22, height: 15))
+                square(6, 4, 5); square(17, 4, 5)
+            case .cross:
+                line(4, 4, 24, 24); line(24, 4, 4, 24)
+            case .diamond:
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: 14, y: 2)); path.addLine(to: CGPoint(x: 26, y: 14))
+                path.addLine(to: CGPoint(x: 14, y: 26)); path.addLine(to: CGPoint(x: 2, y: 14)); path.close()
+                path.lineWidth = 2; path.stroke()
+            case .lines:
+                for y in stride(from: CGFloat(5), through: 23, by: 6) { line(3, y, 25, y) }
+            case .diagonal:
+                for x in stride(from: CGFloat(-7), through: 19, by: 8) { line(max(3, x), min(25, 25 - x), min(25, x + 18), max(3, 7 - x)) }
+            case .braille:
+                for row in 0..<4 { dot(9, CGFloat(row) * 6 + 5, 2); dot(19, CGFloat(row) * 6 + 5, 2) }
+            case .voxel:
+                let path = UIBezierPath()
+                path.move(to: CGPoint(x: 14, y: 3)); path.addLine(to: CGPoint(x: 25, y: 9))
+                path.addLine(to: CGPoint(x: 14, y: 15)); path.addLine(to: CGPoint(x: 3, y: 9)); path.close()
+                path.move(to: CGPoint(x: 3, y: 9)); path.addLine(to: CGPoint(x: 3, y: 21))
+                path.addLine(to: CGPoint(x: 14, y: 27)); path.addLine(to: CGPoint(x: 25, y: 21))
+                path.addLine(to: CGPoint(x: 25, y: 9))
+                path.move(to: CGPoint(x: 14, y: 15)); path.addLine(to: CGPoint(x: 14, y: 27))
+                path.lineWidth = 2; path.stroke()
+            case .disco:
+                dot(14, 14, 7); dot(5, 5, 2); dot(23, 5, 2); dot(5, 23, 2); dot(23, 23, 2)
+                context.setStrokeColor(UIColor.white.cgColor)
+                context.setLineWidth(1)
+                line(14, 8, 14, 20); line(8, 14, 20, 14)
+            }
+        }.withRenderingMode(.alwaysTemplate)
     }
 }
 
@@ -118,13 +194,60 @@ private struct PixelSample {
     let color: UIColor
 }
 
-final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutputSampleBufferDelegate {
+private struct SavedThemePalette: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var name: String
+    var hexColors: [String]
+
+    var colors: [UIColor] { hexColors.compactMap(Self.color(from:)) }
+
+    static func color(from hex: String) -> UIColor? {
+        let value = UInt32(hex.trimmingCharacters(in: CharacterSet(charactersIn: "#")), radix: 16) ?? 0
+        return UIColor(
+            red: CGFloat((value >> 16) & 0xFF) / 255,
+            green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255,
+            alpha: 1
+        )
+    }
+
+    static func hex(from color: UIColor) -> String {
+        let value = color.rgba
+        return String(format: "#%02X%02X%02X", Int((value.red * 255).rounded()), Int((value.green * 255).rounded()), Int((value.blue * 255).rounded()))
+    }
+
+    static func random(name: String = "Random Palette") -> SavedThemePalette {
+        let baseHue = CGFloat.random(in: 0...1)
+        let offsets: [CGFloat] = [0, 0.10, 0.47, 0.62]
+        let colors = offsets.map { offset in
+            UIColor(
+                hue: (baseHue + offset).truncatingRemainder(dividingBy: 1),
+                saturation: CGFloat.random(in: 0.50...0.86),
+                brightness: CGFloat.random(in: 0.58...0.98),
+                alpha: 1
+            )
+        }
+        return SavedThemePalette(name: name, hexColors: colors.map(hex(from:)))
+    }
+}
+
+private enum RealtimeRenderLimits {
+    static let minimumCellSize: CGFloat = 8
+
+    static func targetPreviewFramesPerSecond(forCellSize cellSize: CGFloat) -> Double {
+        if cellSize <= 9 { return 8 }
+        if cellSize < 12 { return 10 }
+        return 15
+    }
+}
+
+final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutputSampleBufferDelegate, UIColorPickerViewControllerDelegate, UIPopoverPresentationControllerDelegate {
     private let captureSession = AVCaptureSession()
     private let videoOutput = AVCaptureVideoDataOutput()
     private let cameraQueue = DispatchQueue(label: "ascii.cam.camera.queue")
     private let renderQueue = DispatchQueue(
         label: "ascii.cam.render.queue",
-        qos: .utility,
+        qos: .userInitiated,
         autoreleaseFrequency: .workItem
     )
     private let previewUpdateGate = DispatchSemaphore(value: 1)
@@ -133,23 +256,35 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
     private let previewImageView = UIImageView()
     private let rawPreviewImageView = UIImageView()
     private let rawPreviewButton = UIButton(type: .system)
-    private let themeButton = UIButton(type: .system)
     private let desktopBackground = ClassicDesktopBackgroundView()
     private let classicMenuBar = UIView()
     private let fileMenuButton = UIButton(type: .system)
-    private let viewMenuButton = UIButton(type: .system)
     private let filterMenuButton = UIButton(type: .system)
     private let controlsPanel = UIView()
+    private let panelGrip = UIButton(type: .system)
+    private let parameterDisplay = UIView()
+    private let sourceColorButton = UIButton(type: .system)
+    private let cellValueLabel = UILabel()
+    private let contrastValueLabel = UILabel()
+    private let filterDisplayButton = UIButton(type: .system)
+    private let cellDial = RetroParameterDial(
+        title: "CELL",
+        minimum: RealtimeRenderLimits.minimumCellSize,
+        maximum: 32
+    )
+    private let contrastDial = RetroParameterDial(title: "CONTRAST", minimum: 50, maximum: 200)
+    private let saturationDial = RetroParameterDial(title: "SATURATION", minimum: 0, maximum: 180)
     private let controlsTitleBar = ClassicWindowTitleBarView(title: "CAMERA CONTROL")
     private let previewWindow = UIView()
+    private let previewVignetteView = CameraPreviewVignetteView()
     private let viewfinderShell = UIView()
     private let chromeView = RetroViewfinderChromeView()
     private let topMaterial = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
     private let titleLabel = UILabel()
     private let statusLabel = UILabel()
     private let styleButton = UIButton(type: .system)
-    private let lensStack = UIStackView()
     private let cameraControlsStack = UIStackView()
+    private let lensZoomButton = UIButton(type: .system)
     private let cameraSwitchButton = UIButton(type: .system)
     private let importButton = UIButton(type: .system)
     private let modeControl = UISegmentedControl(items: ["PHOTO", "VIDEO"])
@@ -163,6 +298,9 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
     private var previewTrailingConstraint: NSLayoutConstraint!
     private var previewTopConstraint: NSLayoutConstraint!
     private var previewBottomConstraint: NSLayoutConstraint!
+    private var minimumPanelHeightConstraint: NSLayoutConstraint!
+    private var collapsedPanelHeightConstraint: NSLayoutConstraint!
+    private var expandedDialConstraints: [NSLayoutConstraint] = []
 
     private var currentStyle: ASCIIStyle = .characters
     private let currentFrameStyle: ViewfinderFrameStyle = .broadcast
@@ -174,8 +312,13 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
     private var cameraPosition: AVCaptureDevice.Position = .back
     private var selectedZoomFactor: CGFloat = 1
     private var isRawPreviewVisible = false
+    private var isPanelCollapsed = false
     private var isColorEnabled = true
     private var monochromeColor = UIColor(red: 0.95, green: 0.64, blue: 0.18, alpha: 1)
+    private var selectedThemePalette = ThemePalette(rawValue: UserDefaults.standard.string(forKey: "asciiCamThemePalette") ?? "")
+    private var savedThemePalettes = NativeCameraViewController.loadSavedThemePalettes()
+    private var selectedSavedPaletteID = UserDefaults.standard.string(forKey: "asciiCamSavedThemePaletteID")
+    private var customMonochromeColors: [UIColor] = NativeCameraViewController.loadCustomMonochromeColors()
     private var cellPointSize: CGFloat = 12
     private var contrastPercent: CGFloat = 118
     private var brightnessPercent: CGFloat = 0
@@ -200,20 +343,53 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        .darkContent
+        .lightContent
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = .white
+        view.backgroundColor = .black
         buildInterface()
+#if DEBUG
+        applyStoreScreenshotConfiguration()
+#endif
         requestCameraAccess()
     }
+
+#if DEBUG
+    private func applyStoreScreenshotConfiguration() {
+        let arguments = ProcessInfo.processInfo.arguments
+
+        if let index = arguments.firstIndex(of: "--store-filter"), arguments.indices.contains(index + 1) {
+            let requestedStyle = arguments[index + 1]
+                .replacingOccurrences(of: "-", with: " ")
+            if let style = ASCIIStyle.allCases.first(where: {
+                $0.title.caseInsensitiveCompare(requestedStyle) == .orderedSame
+            }) {
+                selectStyle(style)
+            }
+        }
+
+        if arguments.contains("--store-video") {
+            setCaptureMode(.video)
+        }
+
+        if arguments.contains("--store-mono") {
+            isColorEnabled = false
+            monochromeColor = UIColor(red: 0.28, green: 0.88, blue: 0.66, alpha: 1)
+            updateSourceColorMenu()
+        }
+
+        if arguments.contains("--store-source-only") {
+            originalLayerEnabled = false
+        }
+    }
+#endif
 
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         viewfinderShell.layer.cornerRadius = 0
-        previewWindow.layer.cornerRadius = 4
+        previewWindow.layer.cornerRadius = 28
         previewWindow.layer.cornerCurve = .continuous
         topMaterial.layer.cornerRadius = 22
         topMaterial.layer.cornerCurve = .continuous
@@ -233,8 +409,8 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
     private func buildInterface() {
         buildClassicDesktop()
         buildClassicMenuBar()
-        buildPreview()
         buildBottomControls()
+        buildPreview()
         buildToast()
         applyTheme()
     }
@@ -248,6 +424,7 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             desktopBackground.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             desktopBackground.bottomAnchor.constraint(equalTo: view.bottomAnchor)
         ])
+        desktopBackground.isHidden = true
     }
 
     private func buildClassicMenuBar() {
@@ -256,6 +433,7 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         classicMenuBar.layer.borderWidth = 2
         classicMenuBar.layer.borderColor = UIColor.black.cgColor
         view.addSubview(classicMenuBar)
+        classicMenuBar.isHidden = true
 
         let brand = UILabel()
         brand.translatesAutoresizingMaskIntoConstraints = false
@@ -264,12 +442,12 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         brand.font = .monospacedSystemFont(ofSize: 14, weight: .black)
         classicMenuBar.addSubview(brand)
 
-        let menus = UIStackView(arrangedSubviews: [fileMenuButton, viewMenuButton, filterMenuButton])
+        let menus = UIStackView(arrangedSubviews: [fileMenuButton, filterMenuButton])
         menus.translatesAutoresizingMaskIntoConstraints = false
         menus.axis = .horizontal
         menus.spacing = 10
         classicMenuBar.addSubview(menus)
-        [(fileMenuButton, "File"), (viewMenuButton, "View"), (filterMenuButton, "Filter")].forEach { button, title in
+        [(fileMenuButton, "File"), (filterMenuButton, "Filter")].forEach { button, title in
             button.setTitle(title, for: .normal)
             button.tintColor = .black
             button.titleLabel?.font = .monospacedSystemFont(ofSize: 13, weight: .bold)
@@ -292,17 +470,23 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
     }
 
     private func updateClassicMenus() {
-        fileMenuButton.menu = UIMenu(children: [
+        var fileActions: [UIMenuElement] = [
             UIAction(title: "Photo Mode", state: captureMode == .photo ? .on : .off) { [weak self] _ in self?.setCaptureMode(.photo) },
             UIAction(title: "Video Mode", state: captureMode == .video ? .on : .off) { [weak self] _ in self?.setCaptureMode(.video) },
             UIAction(title: "Tune…", image: UIImage(systemName: "slider.horizontal.3")) { [weak self] _ in self?.showStyleSheet() },
-            UIAction(title: "Settings…", image: UIImage(systemName: "gearshape")) { [weak self] _ in self?.showSettings() }
-        ])
-        viewMenuButton.menu = UIMenu(children: [
-            UIAction(title: "Original Preview", image: UIImage(systemName: "eye"), state: isRawPreviewVisible ? .on : .off) { [weak self] _ in self?.toggleRawPreview() }
-        ])
+            UIAction(title: "Switch Camera", image: UIImage(systemName: "camera.rotate")) { [weak self] _ in self?.switchCamera() }
+        ]
+        if let cameraDevice {
+            let lensActions = nativeLensFactors(for: cameraDevice).map { option in
+                UIAction(title: zoomTitle(option.label), state: abs(selectedZoomFactor - option.zoom) < 0.05 ? .on : .off) { [weak self] _ in
+                    self?.selectLensZoom(option.zoom)
+                }
+            }
+            fileActions.append(UIMenu(title: "Lens", image: UIImage(systemName: "camera.macro"), children: lensActions))
+        }
+        fileMenuButton.menu = UIMenu(children: fileActions)
         filterMenuButton.menu = UIMenu(children: ASCIIStyle.allCases.map { style in
-            UIAction(title: style.title, state: style == currentStyle ? .on : .off) { [weak self] _ in self?.selectStyle(style) }
+            UIAction(title: style.title, image: style.icon, state: style == currentStyle ? .on : .off) { [weak self] _ in self?.selectStyle(style) }
         })
     }
 
@@ -317,30 +501,30 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
     private func buildPreview() {
         viewfinderShell.translatesAutoresizingMaskIntoConstraints = false
-        viewfinderShell.backgroundColor = UIColor(red: 0.09, green: 0.055, blue: 0.028, alpha: 1)
-        viewfinderShell.layer.borderWidth = 2
-        viewfinderShell.layer.borderColor = UIColor.black.cgColor
-        viewfinderShell.layer.shadowColor = UIColor.black.cgColor
-        viewfinderShell.layer.shadowOpacity = 0.28
-        viewfinderShell.layer.shadowRadius = 0
-        viewfinderShell.layer.shadowOffset = CGSize(width: 5, height: 5)
+        viewfinderShell.backgroundColor = .black
+        viewfinderShell.layer.borderWidth = 0
         view.addSubview(viewfinderShell)
 
         chromeView.translatesAutoresizingMaskIntoConstraints = false
         chromeView.isUserInteractionEnabled = false
+        chromeView.isHidden = true
         viewfinderShell.addSubview(chromeView)
 
         previewWindow.translatesAutoresizingMaskIntoConstraints = false
         previewWindow.clipsToBounds = true
         previewWindow.backgroundColor = .black
-        previewWindow.layer.borderWidth = 1
-        previewWindow.layer.borderColor = UIColor(red: 0.95, green: 0.82, blue: 0.48, alpha: 0.32).cgColor
+        previewWindow.layer.borderWidth = 0
         viewfinderShell.addSubview(previewWindow)
 
         previewImageView.translatesAutoresizingMaskIntoConstraints = false
         previewImageView.contentMode = .scaleAspectFill
         previewImageView.backgroundColor = .black
         previewWindow.addSubview(previewImageView)
+
+        previewVignetteView.translatesAutoresizingMaskIntoConstraints = false
+        previewVignetteView.backgroundColor = .clear
+        previewVignetteView.isUserInteractionEnabled = false
+        previewWindow.addSubview(previewVignetteView)
 
         rawPreviewImageView.translatesAutoresizingMaskIntoConstraints = false
         rawPreviewImageView.contentMode = .scaleAspectFill
@@ -354,19 +538,10 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         rawPreviewImageView.isHidden = true
         previewWindow.addSubview(rawPreviewImageView)
 
-        lensStack.translatesAutoresizingMaskIntoConstraints = false
-        lensStack.axis = .horizontal
-        lensStack.spacing = 4
-        lensStack.alignment = .center
-
         cameraSwitchButton.translatesAutoresizingMaskIntoConstraints = false
-        cameraSwitchButton.setImage(UIImage(systemName: "camera.rotate.fill"), for: .normal)
-        cameraSwitchButton.tintColor = .black
-        cameraSwitchButton.backgroundColor = .white
-        cameraSwitchButton.layer.borderWidth = 1.5
-        cameraSwitchButton.layer.borderColor = UIColor.black.cgColor
+        cameraSwitchButton.setImage(UIImage(systemName: "camera.rotate"), for: .normal)
+        cameraSwitchButton.tintColor = .white
         cameraSwitchButton.accessibilityLabel = "Switch camera"
-        cameraSwitchButton.addTarget(self, action: #selector(switchCamera), for: .touchUpInside)
 
         rawPreviewButton.translatesAutoresizingMaskIntoConstraints = false
         rawPreviewButton.setImage(UIImage(systemName: "eye"), for: .normal)
@@ -377,20 +552,9 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         rawPreviewButton.accessibilityLabel = "Original preview"
         rawPreviewButton.accessibilityValue = "Off"
         rawPreviewButton.addTarget(self, action: #selector(toggleRawPreview), for: .touchUpInside)
+        previewWindow.addSubview(rawPreviewButton)
 
-        styleButton.translatesAutoresizingMaskIntoConstraints = false
-        styleButton.backgroundColor = .clear
-        styleButton.showsMenuAsPrimaryAction = true
-        viewfinderShell.addSubview(styleButton)
         updateStyleMenu()
-
-        themeButton.translatesAutoresizingMaskIntoConstraints = false
-        themeButton.setTitle("Macintosh", for: .normal)
-        themeButton.titleLabel?.font = .monospacedSystemFont(ofSize: 9, weight: .bold)
-        themeButton.accessibilityHint = "Select app theme"
-        themeButton.addTarget(self, action: #selector(showThemePicker), for: .touchUpInside)
-        viewfinderShell.addSubview(themeButton)
-        updateThemeMenu()
 
         let previousStyleGesture = UISwipeGestureRecognizer(target: self, action: #selector(handleStyleSwipe(_:)))
         previousStyleGesture.direction = .right
@@ -401,21 +565,31 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         previewWindow.addGestureRecognizer(nextStyleGesture)
 
         titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.text = "ASCII CAMERA"
-        titleLabel.textColor = UIColor(red: 1, green: 0.84, blue: 0.52, alpha: 1)
-        titleLabel.font = .monospacedSystemFont(ofSize: 15, weight: .bold)
+        titleLabel.text = "ASCII CAM"
+        titleLabel.textColor = .white
+        titleLabel.font = .monospacedSystemFont(ofSize: 12, weight: .bold)
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        statusLabel.text = "ASCII LIVE"
+        statusLabel.textColor = UIColor.white.withAlphaComponent(0.72)
+        statusLabel.font = .monospacedSystemFont(ofSize: 10, weight: .medium)
         viewfinderShell.addSubview(titleLabel)
+        viewfinderShell.addSubview(statusLabel)
+        fileMenuButton.translatesAutoresizingMaskIntoConstraints = false
+        fileMenuButton.setTitle("FILE  ▾", for: .normal)
+        fileMenuButton.setTitleColor(.white, for: .normal)
+        fileMenuButton.titleLabel?.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
+        viewfinderShell.addSubview(fileMenuButton)
 
         previewLeadingConstraint = previewWindow.leadingAnchor.constraint(equalTo: viewfinderShell.leadingAnchor, constant: 32)
         previewTrailingConstraint = previewWindow.trailingAnchor.constraint(equalTo: viewfinderShell.trailingAnchor, constant: -32)
-        previewTopConstraint = previewWindow.topAnchor.constraint(equalTo: viewfinderShell.topAnchor, constant: 48)
-        previewBottomConstraint = previewWindow.bottomAnchor.constraint(equalTo: viewfinderShell.bottomAnchor, constant: -42)
+        previewTopConstraint = previewWindow.topAnchor.constraint(equalTo: viewfinderShell.topAnchor, constant: 0)
+        previewBottomConstraint = previewWindow.bottomAnchor.constraint(equalTo: viewfinderShell.bottomAnchor, constant: 0)
 
         NSLayoutConstraint.activate([
-            viewfinderShell.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 20),
-            viewfinderShell.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -20),
-            viewfinderShell.topAnchor.constraint(equalTo: classicMenuBar.bottomAnchor, constant: 12),
-            viewfinderShell.heightAnchor.constraint(equalTo: viewfinderShell.widthAnchor, multiplier: 1.32),
+            viewfinderShell.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            viewfinderShell.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            viewfinderShell.topAnchor.constraint(equalTo: view.topAnchor),
+            viewfinderShell.bottomAnchor.constraint(equalTo: controlsPanel.topAnchor),
 
             chromeView.leadingAnchor.constraint(equalTo: viewfinderShell.leadingAnchor),
             chromeView.trailingAnchor.constraint(equalTo: viewfinderShell.trailingAnchor),
@@ -432,23 +606,30 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             previewImageView.topAnchor.constraint(equalTo: previewWindow.topAnchor),
             previewImageView.bottomAnchor.constraint(equalTo: previewWindow.bottomAnchor),
 
+            previewVignetteView.leadingAnchor.constraint(equalTo: previewWindow.leadingAnchor),
+            previewVignetteView.trailingAnchor.constraint(equalTo: previewWindow.trailingAnchor),
+            previewVignetteView.topAnchor.constraint(equalTo: previewWindow.topAnchor),
+            previewVignetteView.bottomAnchor.constraint(equalTo: previewWindow.bottomAnchor),
+
             rawPreviewImageView.trailingAnchor.constraint(equalTo: previewWindow.trailingAnchor, constant: -8),
             rawPreviewImageView.topAnchor.constraint(equalTo: previewWindow.topAnchor, constant: 52),
             rawPreviewImageView.widthAnchor.constraint(equalToConstant: 76),
             rawPreviewImageView.heightAnchor.constraint(equalToConstant: 104),
 
-            styleButton.leadingAnchor.constraint(equalTo: previewWindow.leadingAnchor, constant: 8),
-            styleButton.bottomAnchor.constraint(equalTo: previewWindow.bottomAnchor, constant: -4),
-            styleButton.heightAnchor.constraint(equalToConstant: 44),
+            rawPreviewButton.trailingAnchor.constraint(equalTo: previewWindow.trailingAnchor, constant: -8),
+            rawPreviewButton.topAnchor.constraint(equalTo: previewWindow.topAnchor, constant: 8),
+            rawPreviewButton.widthAnchor.constraint(equalToConstant: 36),
+            rawPreviewButton.heightAnchor.constraint(equalToConstant: 36),
 
-            themeButton.centerXAnchor.constraint(equalTo: viewfinderShell.centerXAnchor),
-            themeButton.bottomAnchor.constraint(equalTo: viewfinderShell.bottomAnchor, constant: -25),
-            themeButton.widthAnchor.constraint(equalToConstant: 110),
-            themeButton.heightAnchor.constraint(equalToConstant: 24),
-
-            titleLabel.centerXAnchor.constraint(equalTo: viewfinderShell.centerXAnchor),
-            titleLabel.topAnchor.constraint(equalTo: viewfinderShell.topAnchor, constant: 8),
-            titleLabel.heightAnchor.constraint(equalToConstant: 22)
+            titleLabel.leadingAnchor.constraint(equalTo: viewfinderShell.leadingAnchor, constant: 16),
+            titleLabel.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8),
+            titleLabel.heightAnchor.constraint(equalToConstant: 18),
+            statusLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            statusLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
+            statusLabel.heightAnchor.constraint(equalToConstant: 14),
+            fileMenuButton.trailingAnchor.constraint(equalTo: viewfinderShell.trailingAnchor, constant: -16),
+            fileMenuButton.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 20),
+            fileMenuButton.heightAnchor.constraint(equalToConstant: 32)
         ])
         applyFrameStyle()
     }
@@ -456,20 +637,16 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
     private func applyFrameStyle() {
         chromeView.frameStyle = currentFrameStyle
         let palette = RetroViewfinderChromeView.palette(for: currentFrameStyle)
-        previewLeadingConstraint.constant = palette.screenInsets.left
-        previewTrailingConstraint.constant = -palette.screenInsets.right
-        previewTopConstraint.constant = palette.screenInsets.top
-        previewBottomConstraint.constant = -palette.screenInsets.bottom
-        viewfinderShell.backgroundColor = palette.shell
+        previewLeadingConstraint.constant = 0
+        previewTrailingConstraint.constant = 0
+        previewTopConstraint.constant = 0
+        previewBottomConstraint.constant = 0
+        viewfinderShell.backgroundColor = .black
         viewfinderShell.layer.borderColor = UIColor.black.cgColor
         titleLabel.textColor = .black
         rawPreviewImageView.layer.borderColor = palette.accent.withAlphaComponent(0.72).cgColor
         if isRawPreviewVisible { rawPreviewButton.tintColor = palette.accent }
         updateClassicMenus()
-    }
-
-    private func updateThemeMenu() {
-        themeButton.accessibilityLabel = "Theme, \(currentTheme.title)"
     }
 
     @objc private func showThemePicker() {
@@ -489,33 +666,47 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
     private func applyTheme() {
         let colors = currentTheme.colors
-        view.backgroundColor = colors.desktop
+        view.backgroundColor = .black
         desktopBackground.theme = currentTheme
         classicMenuBar.backgroundColor = colors.window
         chromeView.appTheme = currentTheme
-        controlsPanel.backgroundColor = colors.window
+        controlsPanel.backgroundColor = UIColor(red: 0.035, green: 0.04, blue: 0.045, alpha: 1)
         controlsTitleBar.theme = currentTheme
-        titleLabel.textColor = colors.titleText
-        themeButton.tintColor = colors.ink
-        themeButton.backgroundColor = colors.panel
-        themeButton.layer.borderWidth = 1
-        themeButton.layer.borderColor = colors.ink.cgColor
-        modeControl.backgroundColor = colors.panel
-        modeControl.selectedSegmentTintColor = colors.title
-        modeControl.setTitleTextAttributes([.foregroundColor: colors.ink], for: .normal)
-        modeControl.setTitleTextAttributes([.foregroundColor: colors.titleText], for: .selected)
-        [cameraSwitchButton, rawPreviewButton, libraryButton, flashButton].forEach {
-            $0.backgroundColor = colors.window
-            $0.tintColor = colors.ink
-            $0.layer.borderColor = colors.ink.cgColor
+        titleLabel.textColor = .white
+        statusLabel.textColor = UIColor.white.withAlphaComponent(0.72)
+        modeControl.backgroundColor = UIColor(white: 0.12, alpha: 1)
+        modeControl.selectedSegmentTintColor = UIColor(red: 0.90, green: 0.59, blue: 0.14, alpha: 1)
+        modeControl.tintColor = .white
+        rawPreviewButton.backgroundColor = UIColor(white: 0.12, alpha: 1)
+        rawPreviewButton.tintColor = .white
+        rawPreviewButton.layer.borderColor = UIColor(white: 0.36, alpha: 1).cgColor
+        rawPreviewButton.layer.cornerRadius = 18
+        [cameraSwitchButton, libraryButton, flashButton].forEach {
+            $0.backgroundColor = .clear
+            $0.tintColor = .white
+            $0.layer.borderWidth = 0
+            $0.layer.cornerRadius = 0
         }
-        shutterRingView.backgroundColor = colors.window
-        shutterRingView.layer.borderColor = colors.ink.cgColor
-        shutterButton.backgroundColor = colors.window
-        shutterButton.layer.borderColor = colors.ink.cgColor
-        [fileMenuButton, viewMenuButton, filterMenuButton].forEach { $0.tintColor = colors.ink }
-        updateThemeMenu()
+        libraryButton.tintColor = isRawPreviewVisible ? currentTheme.colors.accent : .white
+        shutterRingView.backgroundColor = UIColor(white: 0.14, alpha: 1)
+        shutterRingView.layer.borderColor = UIColor(white: 0.45, alpha: 1).cgColor
+        shutterButton.backgroundColor = UIColor(red: 0.92, green: 0.89, blue: 0.83, alpha: 1)
+        shutterButton.layer.borderColor = UIColor.white.withAlphaComponent(0.9).cgColor
+        fileMenuButton.tintColor = .white
+        filterMenuButton.tintColor = colors.ink
+        [cellDial, contrastDial].forEach {
+            $0.valueColor = UIColor(red: 0.96, green: 0.65, blue: 0.22, alpha: 1)
+            $0.setNeedsDisplay()
+        }
+        updateSaturationDialAppearance()
+        updateShutterAppearance()
         updateStyleMenu()
+    }
+
+    private func updateSaturationDialAppearance() {
+        let saturation = min(1, max(0, saturationPercent / 180))
+        saturationDial.valueColor = UIColor(hue: 0.085, saturation: saturation, brightness: 0.98, alpha: 1)
+        saturationDial.accessibilityValue = "\(Int(saturationPercent.rounded())) percent"
     }
 
     @objc private func toggleRawPreview() {
@@ -526,6 +717,9 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             ? currentTheme.colors.accent
             : currentTheme.colors.ink
         rawPreviewButton.accessibilityValue = isRawPreviewVisible ? "On" : "Off"
+        libraryButton.accessibilityValue = isRawPreviewVisible ? "On" : "Off"
+        libraryButton.tintColor = isRawPreviewVisible ? currentTheme.colors.accent : .white
+        libraryButton.setImage(UIImage(systemName: isRawPreviewVisible ? "photo.on.rectangle.angled" : "photo.on.rectangle"), for: .normal)
         if !isRawPreviewVisible {
             rawPreviewImageView.image = nil
         }
@@ -584,15 +778,24 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
     private func updateStyleMenu() {
         var configuration = UIButton.Configuration.plain()
-        configuration.title = currentStyle.title
-        configuration.baseForegroundColor = currentTheme.colors.accent
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 4, bottom: 8, trailing: 8)
+        configuration.title = currentStyle.title.uppercased()
+        configuration.image = UIImage(systemName: "chevron.down")
+        configuration.imagePlacement = .trailing
+        configuration.imagePadding = 5
+        configuration.baseForegroundColor = UIColor(red: 0.18, green: 0.11, blue: 0.035, alpha: 1)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 10, bottom: 4, trailing: 8)
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
             var updated = attributes
-            updated.font = .monospacedSystemFont(ofSize: 13, weight: .semibold)
+            updated.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
             return updated
         }
         styleButton.configuration = configuration
+        styleButton.backgroundColor = UIColor(red: 1, green: 0.77, blue: 0.37, alpha: 0.55)
+        styleButton.layer.cornerRadius = 5
+        styleButton.layer.borderWidth = 1
+        styleButton.layer.borderColor = UIColor(red: 0.34, green: 0.20, blue: 0.04, alpha: 0.45).cgColor
+        styleButton.titleLabel?.adjustsFontSizeToFitWidth = true
+        styleButton.titleLabel?.minimumScaleFactor = 0.75
         styleButton.accessibilityLabel = "Filter, \(currentStyle.title)"
         styleButton.accessibilityHint = "Opens the filter list"
         styleButton.menu = UIMenu(
@@ -601,12 +804,329 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             children: ASCIIStyle.allCases.map { style in
                 UIAction(
                     title: style.title,
+                    image: style.icon,
                     state: style == currentStyle ? .on : .off
                 ) { [weak self] _ in
                     self?.selectStyle(style)
                 }
             }
         )
+        var filterConfiguration = filterDisplayButton.configuration
+        filterConfiguration?.image = currentStyle.icon
+        filterDisplayButton.configuration = filterConfiguration
+        filterDisplayButton.accessibilityLabel = "Filter, \(currentStyle.title)"
+        filterDisplayButton.menu = styleButton.menu
+    }
+
+    private var recommendedMonochromeColors: [UIColor] {
+        [
+            UIColor(red: 0.95, green: 0.64, blue: 0.18, alpha: 1),
+            UIColor(red: 0.28, green: 0.88, blue: 0.66, alpha: 1),
+            UIColor(red: 0.35, green: 0.76, blue: 0.98, alpha: 1),
+            UIColor(red: 0.96, green: 0.38, blue: 0.32, alpha: 1),
+            UIColor(red: 0.91, green: 0.89, blue: 0.78, alpha: 1)
+        ]
+    }
+
+    private enum ThemePalette: String, CaseIterable {
+        case harbor, orchid, spring, neon
+
+        var title: String {
+            switch self {
+            case .harbor: return "UISDC 01 · Harbor"
+            case .orchid: return "UISDC 02 · Orchid"
+            case .spring: return "UISDC 03 · Spring"
+            case .neon: return "UISDC 04 · Neon"
+            }
+        }
+
+        var colors: [UIColor] {
+            let hexes: [String]
+            switch self {
+            case .harbor: hexes = ["#EEEEEE", "#00ADB5", "#393E46", "#222831"]
+            case .orchid: hexes = ["#6A2C70", "#B83B5E", "#F08A5D", "#F9ED69"]
+            case .spring: hexes = ["#95E1D3", "#EAFFD0", "#FCE38A", "#F38181"]
+            case .neon: hexes = ["#EAEAEA", "#FF2E63", "#252A34", "#08D9D6"]
+            }
+            return hexes.compactMap(Self.paletteColor)
+        }
+
+        private static func paletteColor(_ hex: String) -> UIColor? {
+            let value = UInt32(hex.dropFirst(), radix: 16) ?? 0
+            return UIColor(
+                red: CGFloat((value >> 16) & 0xFF) / 255,
+                green: CGFloat((value >> 8) & 0xFF) / 255,
+                blue: CGFloat(value & 0xFF) / 255,
+                alpha: 1
+            )
+        }
+    }
+
+    private var activeSavedPalette: SavedThemePalette? {
+        guard let selectedSavedPaletteID else { return nil }
+        return savedThemePalettes.first(where: { $0.id == selectedSavedPaletteID })
+    }
+
+    private var activePaletteColors: [UIColor]? {
+        if let selectedThemePalette { return selectedThemePalette.colors }
+        return activeSavedPalette?.colors
+    }
+
+    private var activePaletteTitle: String? {
+        selectedThemePalette?.title ?? activeSavedPalette?.name
+    }
+
+    private func clearPaletteSelection() {
+        selectedThemePalette = nil
+        selectedSavedPaletteID = nil
+        UserDefaults.standard.removeObject(forKey: "asciiCamThemePalette")
+        UserDefaults.standard.removeObject(forKey: "asciiCamSavedThemePaletteID")
+    }
+
+    private func selectPalette(named title: String) {
+        if let preset = ThemePalette.allCases.first(where: { $0.title == title }) {
+            selectedThemePalette = preset
+            selectedSavedPaletteID = nil
+            UserDefaults.standard.set(preset.rawValue, forKey: "asciiCamThemePalette")
+            UserDefaults.standard.removeObject(forKey: "asciiCamSavedThemePaletteID")
+        } else if let saved = savedThemePalettes.first(where: { $0.name == title }) {
+            selectedThemePalette = nil
+            selectedSavedPaletteID = saved.id
+            UserDefaults.standard.removeObject(forKey: "asciiCamThemePalette")
+            UserDefaults.standard.set(saved.id, forKey: "asciiCamSavedThemePaletteID")
+        }
+        isColorEnabled = true
+        updateSourceColorMenu()
+    }
+
+    private func updateSourceColorMenu() {
+        var configuration = UIButton.Configuration.plain()
+        configuration.title = activePaletteTitle.map { String($0.uppercased().prefix(10)) }
+            ?? (isColorEnabled ? "SOURCE COLOR" : "MONO COLOR")
+        configuration.image = activePaletteColors.map(paletteMenuImage)
+            ?? (isColorEnabled
+            ? UIImage(systemName: "camera.filters")
+            : colorMenuImage(monochromeColor))
+        configuration.imagePadding = 5
+        configuration.baseForegroundColor = UIColor(red: 0.18, green: 0.11, blue: 0.035, alpha: 1)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 4, trailing: 7)
+        configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var updated = attributes
+            updated.font = .monospacedSystemFont(ofSize: 8, weight: .bold)
+            return updated
+        }
+        sourceColorButton.configuration = configuration
+        sourceColorButton.backgroundColor = UIColor(red: 1, green: 0.77, blue: 0.37, alpha: 0.42)
+        sourceColorButton.accessibilityLabel = "Source Color"
+        sourceColorButton.accessibilityValue = activePaletteTitle ?? (isColorEnabled ? "Full color" : "Monochrome")
+    }
+
+    @objc private func showSourceColorPanel() {
+        let panel = SourceColorPanelViewController(
+            theme: currentTheme,
+            isColorEnabled: isColorEnabled,
+            activePaletteTitle: activePaletteTitle,
+            selectedPaletteName: activePaletteTitle,
+            presets: ThemePalette.allCases.map { ($0.title, $0.colors) },
+            savedPalettes: savedThemePalettes,
+            selectedSavedPaletteID: selectedSavedPaletteID,
+            monochromeColor: monochromeColor,
+            recommendedColors: recommendedMonochromeColors,
+            customMonochromeColors: customMonochromeColors
+        )
+        panel.onMode = { [weak self] mode in
+            guard let self else { return }
+            if mode == .source {
+                self.clearPaletteSelection()
+                self.isColorEnabled = true
+            } else if mode == .monochrome {
+                self.clearPaletteSelection()
+                self.isColorEnabled = false
+            } else if self.activePaletteColors == nil {
+                self.selectPalette(named: ThemePalette.harbor.title)
+            }
+            self.updateSourceColorMenu()
+        }
+        panel.onSelectPalette = { [weak self] title in self?.selectPalette(named: title) }
+        panel.onSelectMonochromeColor = { [weak self] color in
+            guard let self else { return }
+            self.isColorEnabled = false
+            self.clearPaletteSelection()
+            self.monochromeColor = color
+            if !self.recommendedMonochromeColors.contains(where: { Self.colorsMatch($0, color) }),
+               !self.customMonochromeColors.contains(where: { Self.colorsMatch($0, color) }) {
+                self.customMonochromeColors.append(color)
+                UserDefaults.standard.set(self.customMonochromeColors.map(Self.colorHex), forKey: "asciiCamCustomColors")
+            }
+            self.updateSourceColorMenu()
+        }
+        panel.onAddMonochromeColor = { [weak self, weak panel] in
+            panel?.dismiss(animated: true) { self?.showSourceColorPicker() }
+        }
+        panel.onGeneratePalette = { [weak self, weak panel] in
+            panel?.dismiss(animated: true) { self?.showPaletteEditor(initial: .random(), isRandom: true) }
+        }
+        panel.onCreatePalette = { [weak self, weak panel] in
+            let starter = SavedThemePalette(name: "My Palette", hexColors: ["#F4E8D0", "#E3A857", "#547C8C", "#26343A"])
+            panel?.dismiss(animated: true) { self?.showPaletteEditor(initial: starter, isRandom: false) }
+        }
+        panel.onManagePalettes = { [weak self, weak panel] in
+            panel?.dismiss(animated: true) { self?.showPaletteLibrary() }
+        }
+        panel.modalPresentationStyle = .popover
+        panel.preferredContentSize = CGSize(width: 350, height: min(620, max(460, view.bounds.height * 0.72)))
+        guard let popover = panel.popoverPresentationController else { return }
+        popover.sourceView = sourceColorButton
+        popover.sourceRect = sourceColorButton.bounds
+        popover.permittedArrowDirections = [.down, .up]
+        popover.delegate = self
+        present(panel, animated: true)
+    }
+
+    func adaptivePresentationStyle(for controller: UIPresentationController) -> UIModalPresentationStyle { .none }
+
+    private func paletteMenuImage(_ colors: [UIColor]) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 30, height: 22)).image { context in
+            let width: CGFloat = 7
+            for (index, color) in colors.prefix(4).enumerated() {
+                color.setFill()
+                context.fill(CGRect(x: CGFloat(index) * width, y: 2, width: width, height: 18))
+            }
+            UIColor.black.withAlphaComponent(0.6).setStroke()
+            UIBezierPath(roundedRect: CGRect(x: 0.5, y: 2.5, width: 28, height: 17), cornerRadius: 3).stroke()
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    private func colorMenuImage(_ color: UIColor) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 22, height: 22)).image { _ in
+            color.setFill()
+            UIBezierPath(ovalIn: CGRect(x: 2, y: 2, width: 18, height: 18)).fill()
+            UIColor.black.withAlphaComponent(0.35).setStroke()
+            let border = UIBezierPath(ovalIn: CGRect(x: 2, y: 2, width: 18, height: 18))
+            border.lineWidth = 1
+            border.stroke()
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    private func showSourceColorPicker() {
+        let picker = UIColorPickerViewController()
+        picker.selectedColor = monochromeColor
+        picker.supportsAlpha = false
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    private static func loadSavedThemePalettes() -> [SavedThemePalette] {
+        guard let data = UserDefaults.standard.data(forKey: "asciiCamSavedThemePalettes"),
+              let palettes = try? JSONDecoder().decode([SavedThemePalette].self, from: data) else { return [] }
+        return palettes
+    }
+
+    private func saveThemePalettes() {
+        guard let data = try? JSONEncoder().encode(savedThemePalettes) else { return }
+        UserDefaults.standard.set(data, forKey: "asciiCamSavedThemePalettes")
+    }
+
+    private func showPaletteEditor(initial: SavedThemePalette, isRandom: Bool, onSaved: ((SavedThemePalette) -> Void)? = nil) {
+        let editor = PaletteEditorViewController(palette: initial, showRandomize: true)
+        editor.onSave = { [weak self] palette in
+            guard let self else { return }
+            self.savedThemePalettes.append(palette)
+            self.saveThemePalettes()
+            self.selectedThemePalette = nil
+            self.selectedSavedPaletteID = palette.id
+            self.isColorEnabled = true
+            UserDefaults.standard.removeObject(forKey: "asciiCamThemePalette")
+            UserDefaults.standard.set(palette.id, forKey: "asciiCamSavedThemePaletteID")
+            self.updateSourceColorMenu()
+            onSaved?(palette)
+        }
+        let navigation = UINavigationController(rootViewController: editor)
+        navigation.modalPresentationStyle = .formSheet
+        (presentedViewController ?? self).present(navigation, animated: true)
+    }
+
+    private func showPaletteLibrary() {
+        let library = PaletteLibraryViewController(palettes: savedThemePalettes)
+        library.onSelect = { [weak self] palette in
+            guard let self else { return }
+            self.selectedThemePalette = nil
+            self.selectedSavedPaletteID = palette.id
+            self.isColorEnabled = true
+            UserDefaults.standard.removeObject(forKey: "asciiCamThemePalette")
+            UserDefaults.standard.set(palette.id, forKey: "asciiCamSavedThemePaletteID")
+            self.updateSourceColorMenu()
+        }
+        library.onDelete = { [weak self] palettes in
+            guard let self else { return }
+            self.savedThemePalettes = palettes
+            if let selectedID = self.selectedSavedPaletteID,
+               !palettes.contains(where: { $0.id == selectedID }) {
+                self.clearPaletteSelection()
+            }
+            self.saveThemePalettes()
+            self.updateSourceColorMenu()
+        }
+        library.onCreate = { [weak self, weak library] palette, isRandom in
+            self?.showPaletteEditor(initial: palette, isRandom: isRandom) { [weak self] _ in
+                guard let self else { return }
+                library?.reloadPalettes(self.savedThemePalettes)
+            }
+        }
+        let navigation = UINavigationController(rootViewController: library)
+        navigation.modalPresentationStyle = .formSheet
+        present(navigation, animated: true)
+    }
+
+    func colorPickerViewControllerDidSelectColor(_ viewController: UIColorPickerViewController) {
+        isColorEnabled = false
+        clearPaletteSelection()
+        monochromeColor = viewController.selectedColor
+        updateSourceColorMenu()
+    }
+
+    func colorPickerViewControllerDidFinish(_ viewController: UIColorPickerViewController) {
+        let color = viewController.selectedColor
+        isColorEnabled = false
+        clearPaletteSelection()
+        monochromeColor = color
+        if !recommendedMonochromeColors.contains(where: { Self.colorsMatch($0, color) }),
+           !customMonochromeColors.contains(where: { Self.colorsMatch($0, color) }) {
+            customMonochromeColors.append(color)
+            UserDefaults.standard.set(customMonochromeColors.map(Self.colorHex), forKey: "asciiCamCustomColors")
+        }
+        updateSourceColorMenu()
+    }
+
+    private static func loadCustomMonochromeColors() -> [UIColor] {
+        (UserDefaults.standard.stringArray(forKey: "asciiCamCustomColors") ?? []).compactMap(colorFromHex)
+    }
+
+    private static func colorFromHex(_ hex: String) -> UIColor? {
+        let value = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard value.count == 6, let rgb = UInt64(value, radix: 16) else { return nil }
+        return UIColor(
+            red: CGFloat((rgb >> 16) & 0xff) / 255,
+            green: CGFloat((rgb >> 8) & 0xff) / 255,
+            blue: CGFloat(rgb & 0xff) / 255,
+            alpha: 1
+        )
+    }
+
+    private static func colorHex(_ color: UIColor) -> String {
+        let components = color.rgba
+        return String(
+            format: "#%02X%02X%02X",
+            Int((components.red * 255).rounded()),
+            Int((components.green * 255).rounded()),
+            Int((components.blue * 255).rounded())
+        )
+    }
+
+    private static func colorsMatch(_ lhs: UIColor, _ rhs: UIColor) -> Bool {
+        let a = lhs.rgba
+        let b = rhs.rgba
+        return abs(a.red - b.red) < 0.01 && abs(a.green - b.green) < 0.01 && abs(a.blue - b.blue) < 0.01
     }
 
     private func selectStyle(_ style: ASCIIStyle) {
@@ -627,63 +1147,162 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
     private func buildBottomControls() {
         controlsPanel.translatesAutoresizingMaskIntoConstraints = false
-        controlsPanel.backgroundColor = .white
-        controlsPanel.layer.borderWidth = 2
-        controlsPanel.layer.borderColor = UIColor.black.cgColor
-        controlsPanel.layer.shadowColor = UIColor.black.cgColor
-        controlsPanel.layer.shadowOpacity = 0.25
-        controlsPanel.layer.shadowRadius = 0
-        controlsPanel.layer.shadowOffset = CGSize(width: 4, height: 4)
+        controlsPanel.backgroundColor = UIColor(red: 0.035, green: 0.04, blue: 0.045, alpha: 1)
+        controlsPanel.layer.borderWidth = 1
+        controlsPanel.layer.borderColor = UIColor(white: 0.28, alpha: 1).cgColor
+        controlsPanel.layer.cornerRadius = 28
+        controlsPanel.layer.cornerCurve = .continuous
+        controlsPanel.clipsToBounds = true
         view.addSubview(controlsPanel)
 
-        controlsTitleBar.translatesAutoresizingMaskIntoConstraints = false
-        controlsPanel.addSubview(controlsTitleBar)
+        panelGrip.translatesAutoresizingMaskIntoConstraints = false
+        panelGrip.setImage(UIImage(systemName: "chevron.down"), for: .normal)
+        panelGrip.tintColor = UIColor(white: 0.64, alpha: 1)
+        panelGrip.accessibilityLabel = "Collapse camera controls"
+        panelGrip.accessibilityValue = "Expanded"
+        panelGrip.accessibilityHint = "Tap to toggle controls, swipe up to collapse, or swipe down to expand"
+        panelGrip.addTarget(self, action: #selector(toggleControlsPanel), for: .touchUpInside)
+        let panelDrag = UIPanGestureRecognizer(target: self, action: #selector(handleControlsPanelDrag(_:)))
+        panelGrip.addGestureRecognizer(panelDrag)
+        controlsPanel.addSubview(panelGrip)
 
+        controlsTitleBar.translatesAutoresizingMaskIntoConstraints = false
+        controlsTitleBar.isHidden = true
+
+        parameterDisplay.translatesAutoresizingMaskIntoConstraints = false
+        parameterDisplay.backgroundColor = UIColor(red: 0.88, green: 0.56, blue: 0.08, alpha: 1)
+        parameterDisplay.layer.cornerRadius = 11
+        parameterDisplay.layer.cornerCurve = .continuous
+        parameterDisplay.layer.borderWidth = 1
+        parameterDisplay.layer.borderColor = UIColor(red: 1, green: 0.76, blue: 0.24, alpha: 0.8).cgColor
+        controlsPanel.addSubview(parameterDisplay)
+
+        let parameterLabels = [cellValueLabel, contrastValueLabel]
+        let parameterTitles = ["CELL", "CONTRAST"]
+        let parameterValues = ["\(Int(cellPointSize))", "\(Int(contrastPercent))"]
+        let parameterStack = UIStackView()
+        parameterStack.translatesAutoresizingMaskIntoConstraints = false
+        parameterStack.axis = .horizontal
+        parameterStack.distribution = .fillEqually
+        parameterStack.alignment = .fill
+        parameterStack.spacing = 0
+        parameterDisplay.addSubview(parameterStack)
+        for index in parameterLabels.indices {
+            let group = UIStackView()
+            group.axis = .vertical
+            group.alignment = .center
+            group.distribution = .fillEqually
+            let value = parameterLabels[index]
+            value.text = parameterValues[index]
+            value.textColor = UIColor(red: 0.12, green: 0.08, blue: 0.025, alpha: 1)
+            value.font = .monospacedDigitSystemFont(ofSize: 20, weight: .bold)
+            value.adjustsFontSizeToFitWidth = true
+            value.minimumScaleFactor = 0.65
+            value.textAlignment = .center
+            let caption = UILabel()
+            caption.text = parameterTitles[index]
+            caption.textColor = UIColor(red: 0.23, green: 0.15, blue: 0.055, alpha: 0.82)
+            caption.font = .monospacedSystemFont(ofSize: 9, weight: .medium)
+            caption.textAlignment = .center
+            group.addArrangedSubview(value)
+            group.addArrangedSubview(caption)
+            parameterStack.addArrangedSubview(group)
+        }
+        var filterConfiguration = UIButton.Configuration.plain()
+        filterConfiguration.title = "FILTER"
+        filterConfiguration.image = currentStyle.icon
+        filterConfiguration.imagePlacement = .top
+        filterConfiguration.imagePadding = 1
+        filterConfiguration.baseForegroundColor = UIColor(red: 0.12, green: 0.08, blue: 0.025, alpha: 1)
+        filterConfiguration.contentInsets = .zero
+        filterConfiguration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var updated = attributes
+            updated.font = .monospacedSystemFont(ofSize: 9, weight: .medium)
+            return updated
+        }
+        filterDisplayButton.configuration = filterConfiguration
+        filterDisplayButton.showsMenuAsPrimaryAction = true
+        parameterStack.addArrangedSubview(filterDisplayButton)
+
+        sourceColorButton.translatesAutoresizingMaskIntoConstraints = false
+        sourceColorButton.showsMenuAsPrimaryAction = false
+        sourceColorButton.addTarget(self, action: #selector(showSourceColorPanel), for: .touchUpInside)
+        sourceColorButton.layer.cornerRadius = 5
+        sourceColorButton.layer.borderWidth = 1
+        sourceColorButton.layer.borderColor = UIColor(red: 0.34, green: 0.20, blue: 0.04, alpha: 0.45).cgColor
+        parameterDisplay.addSubview(sourceColorButton)
+        updateSourceColorMenu()
+
+        styleButton.translatesAutoresizingMaskIntoConstraints = false
+        styleButton.showsMenuAsPrimaryAction = true
+        parameterDisplay.addSubview(styleButton)
+
+        [cellDial, contrastDial].forEach { dial in
+            dial.translatesAutoresizingMaskIntoConstraints = false
+            dial.valueColor = UIColor(red: 0.91, green: 0.59, blue: 0.12, alpha: 1)
+            dial.textColor = UIColor(white: 0.94, alpha: 1)
+            dial.backgroundColor = .clear
+            controlsPanel.addSubview(dial)
+        }
+        cellDial.value = cellPointSize
+        cellDial.onValueChanged = { [weak self] value in
+            self?.cellPointSize = value
+            self?.cellValueLabel.text = "\(Int(value.rounded()))"
+        }
+        contrastDial.value = contrastPercent
+        contrastDial.onValueChanged = { [weak self] value in
+            self?.contrastPercent = value
+            self?.contrastValueLabel.text = "\(Int(value.rounded()))"
+        }
+        saturationDial.translatesAutoresizingMaskIntoConstraints = false
+        saturationDial.showsValueInCenter = true
+        saturationDial.value = saturationPercent
+        saturationDial.textColor = UIColor(white: 0.94, alpha: 1)
+        saturationDial.onValueChanged = { [weak self] value in
+            guard let self else { return }
+            self.saturationPercent = value
+            self.updateSaturationDialAppearance()
+        }
+        controlsPanel.addSubview(saturationDial)
         modeControl.selectedSegmentIndex = 0
-        modeControl.selectedSegmentTintColor = .black
-        modeControl.backgroundColor = .white
-        modeControl.setTitleTextAttributes([.foregroundColor: UIColor.black, .font: UIFont.monospacedSystemFont(ofSize: 12, weight: .bold)], for: .normal)
-        modeControl.setTitleTextAttributes([.foregroundColor: UIColor.white, .font: UIFont.monospacedSystemFont(ofSize: 12, weight: .bold)], for: .selected)
+        modeControl.setImage(UIImage(systemName: "camera.fill"), forSegmentAt: 0)
+        modeControl.setImage(UIImage(systemName: "video.fill"), forSegmentAt: 1)
+        modeControl.accessibilityLabel = "Capture mode, Photo or Video"
+        modeControl.selectedSegmentTintColor = UIColor(red: 0.90, green: 0.59, blue: 0.14, alpha: 1)
+        modeControl.backgroundColor = UIColor(white: 0.12, alpha: 1)
         modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
         modeControl.translatesAutoresizingMaskIntoConstraints = false
-        modeControl.layer.cornerRadius = 0
+        modeControl.layer.cornerRadius = 12
         modeControl.clipsToBounds = true
 
         shutterRingView.translatesAutoresizingMaskIntoConstraints = false
-        shutterRingView.backgroundColor = .white
+        shutterRingView.backgroundColor = UIColor(white: 0.14, alpha: 1)
         shutterRingView.isUserInteractionEnabled = false
-        shutterRingView.layer.cornerRadius = 45
-        shutterRingView.layer.borderWidth = 2
-        shutterRingView.layer.borderColor = UIColor.black.cgColor
+        shutterRingView.layer.cornerRadius = 41
+        shutterRingView.layer.borderWidth = 1
+        shutterRingView.layer.borderColor = UIColor(white: 0.45, alpha: 1).cgColor
 
         shutterButton.translatesAutoresizingMaskIntoConstraints = false
-        shutterButton.backgroundColor = .white
-        shutterButton.layer.cornerRadius = 39
+        shutterButton.backgroundColor = UIColor(red: 0.92, green: 0.89, blue: 0.83, alpha: 1)
+        shutterButton.layer.cornerRadius = 33
         shutterButton.layer.cornerCurve = .continuous
-        shutterButton.layer.borderWidth = 4
-        shutterButton.layer.borderColor = UIColor.black.cgColor
+        shutterButton.layer.borderWidth = 2
+        shutterButton.layer.borderColor = UIColor(white: 1, alpha: 0.9).cgColor
         shutterButton.addTarget(self, action: #selector(shutterPressed), for: .touchUpInside)
 
         libraryButton.translatesAutoresizingMaskIntoConstraints = false
-        libraryButton.setImage(UIImage(systemName: "wand.and.stars"), for: .normal)
-        libraryButton.tintColor = .black
-        libraryButton.backgroundColor = .white
-        libraryButton.layer.borderWidth = 2
-        libraryButton.layer.borderColor = UIColor.black.cgColor
-        libraryButton.addTarget(self, action: #selector(showStyleSheet), for: .touchUpInside)
+        libraryButton.setImage(UIImage(systemName: "slider.horizontal.3"), for: .normal)
+        libraryButton.tintColor = .white
 
         recordTimeLabel.translatesAutoresizingMaskIntoConstraints = false
         recordTimeLabel.text = "00:00"
-        recordTimeLabel.textColor = .black
+        recordTimeLabel.textColor = UIColor(white: 0.82, alpha: 1)
         recordTimeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
         recordTimeLabel.textAlignment = .center
         recordTimeLabel.isHidden = true
 
         flashButton.translatesAutoresizingMaskIntoConstraints = false
-        flashButton.tintColor = .black
-        flashButton.backgroundColor = .white
-        flashButton.layer.borderWidth = 2
-        flashButton.layer.borderColor = UIColor.black.cgColor
+        flashButton.tintColor = .white
         flashButton.showsMenuAsPrimaryAction = true
         flashButton.accessibilityHint = "Select photo flash mode"
         updateFlashMenu()
@@ -692,9 +1311,31 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         cameraControlsStack.axis = .horizontal
         cameraControlsStack.spacing = 8
         cameraControlsStack.alignment = .center
-        cameraControlsStack.addArrangedSubview(lensStack)
+        let lensLabel = UILabel()
+        lensLabel.text = "LENS"
+        lensLabel.textColor = UIColor(white: 0.62, alpha: 1)
+        lensLabel.font = .monospacedSystemFont(ofSize: 9, weight: .medium)
+        lensZoomButton.translatesAutoresizingMaskIntoConstraints = false
+        var lensConfiguration = UIButton.Configuration.plain()
+        lensConfiguration.title = zoomTitle(selectedZoomFactor)
+        lensConfiguration.image = nil
+        lensConfiguration.baseForegroundColor = UIColor(red: 0.96, green: 0.67, blue: 0.25, alpha: 1)
+        lensConfiguration.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 9, bottom: 4, trailing: 8)
+        lensConfiguration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { attributes in
+            var updated = attributes
+            updated.font = .monospacedDigitSystemFont(ofSize: 12, weight: .bold)
+            return updated
+        }
+        lensZoomButton.configuration = lensConfiguration
+        lensZoomButton.backgroundColor = UIColor(white: 0.12, alpha: 1)
+        lensZoomButton.layer.cornerRadius = 7
+        lensZoomButton.layer.borderWidth = 1
+        lensZoomButton.layer.borderColor = UIColor(white: 0.36, alpha: 1).cgColor
+        lensZoomButton.showsMenuAsPrimaryAction = true
+        cameraControlsStack.addArrangedSubview(lensLabel)
+        cameraControlsStack.addArrangedSubview(lensZoomButton)
         cameraControlsStack.addArrangedSubview(cameraSwitchButton)
-        cameraControlsStack.addArrangedSubview(rawPreviewButton)
+        cameraSwitchButton.addTarget(self, action: #selector(switchCamera), for: .touchUpInside)
 
         let content = controlsPanel
         content.addSubview(modeControl)
@@ -704,54 +1345,154 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         content.addSubview(shutterButton)
         content.addSubview(flashButton)
         content.addSubview(recordTimeLabel)
+        let preferredPanelHeight = controlsPanel.heightAnchor.constraint(equalTo: view.heightAnchor, multiplier: 0.47)
+        preferredPanelHeight.priority = .defaultHigh
+        let preferredDialBottom = cellDial.bottomAnchor.constraint(equalTo: shutterRingView.topAnchor, constant: -20)
+        preferredDialBottom.priority = .defaultHigh
+        minimumPanelHeightConstraint = controlsPanel.heightAnchor.constraint(greaterThanOrEqualToConstant: 380)
+        collapsedPanelHeightConstraint = controlsPanel.heightAnchor.constraint(equalToConstant: 184)
+        collapsedPanelHeightConstraint.isActive = false
 
+        expandedDialConstraints = [
+            cellDial.centerXAnchor.constraint(equalTo: parameterStack.arrangedSubviews[0].centerXAnchor),
+            cellDial.topAnchor.constraint(equalTo: parameterDisplay.bottomAnchor, constant: 18),
+            cellDial.bottomAnchor.constraint(lessThanOrEqualTo: shutterRingView.topAnchor, constant: -20),
+            preferredDialBottom,
+            cellDial.widthAnchor.constraint(equalTo: cellDial.heightAnchor),
+            cellDial.widthAnchor.constraint(lessThanOrEqualTo: parameterStack.arrangedSubviews[0].widthAnchor, constant: -4),
+            contrastDial.centerXAnchor.constraint(equalTo: parameterStack.arrangedSubviews[1].centerXAnchor),
+            contrastDial.topAnchor.constraint(equalTo: cellDial.topAnchor),
+            contrastDial.bottomAnchor.constraint(equalTo: cellDial.bottomAnchor),
+            contrastDial.widthAnchor.constraint(equalTo: contrastDial.heightAnchor),
+            saturationDial.centerXAnchor.constraint(equalTo: filterDisplayButton.centerXAnchor),
+            saturationDial.centerYAnchor.constraint(equalTo: cellDial.centerYAnchor),
+            saturationDial.topAnchor.constraint(equalTo: cellDial.topAnchor),
+            saturationDial.bottomAnchor.constraint(equalTo: cellDial.bottomAnchor),
+            saturationDial.widthAnchor.constraint(equalTo: saturationDial.heightAnchor),
+            saturationDial.widthAnchor.constraint(lessThanOrEqualTo: filterDisplayButton.widthAnchor, constant: -4)
+        ]
         NSLayoutConstraint.activate([
-            controlsPanel.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            controlsPanel.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16),
-            controlsPanel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -12),
-            controlsPanel.heightAnchor.constraint(equalToConstant: 218),
+            controlsPanel.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            controlsPanel.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            controlsPanel.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            minimumPanelHeightConstraint,
+            preferredPanelHeight,
 
-            controlsTitleBar.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            controlsTitleBar.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            controlsTitleBar.topAnchor.constraint(equalTo: content.topAnchor),
-            controlsTitleBar.heightAnchor.constraint(equalToConstant: 28),
+            panelGrip.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            panelGrip.topAnchor.constraint(equalTo: content.topAnchor, constant: 4),
+            panelGrip.widthAnchor.constraint(equalToConstant: 52),
+            panelGrip.heightAnchor.constraint(equalToConstant: 30),
 
-            modeControl.topAnchor.constraint(equalTo: controlsTitleBar.bottomAnchor, constant: 10),
-            modeControl.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            modeControl.widthAnchor.constraint(equalToConstant: 196),
-            modeControl.heightAnchor.constraint(equalToConstant: 34),
-
-            cameraControlsStack.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            cameraControlsStack.topAnchor.constraint(equalTo: modeControl.bottomAnchor, constant: 4),
+            cameraControlsStack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            cameraControlsStack.trailingAnchor.constraint(lessThanOrEqualTo: flashButton.leadingAnchor, constant: -16),
+            cameraControlsStack.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
             cameraControlsStack.heightAnchor.constraint(equalToConstant: 36),
-            cameraSwitchButton.widthAnchor.constraint(equalToConstant: 36),
-            cameraSwitchButton.heightAnchor.constraint(equalToConstant: 36),
-            rawPreviewButton.widthAnchor.constraint(equalToConstant: 36),
-            rawPreviewButton.heightAnchor.constraint(equalToConstant: 36),
 
             shutterRingView.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            shutterRingView.topAnchor.constraint(equalTo: cameraControlsStack.bottomAnchor, constant: 8),
-            shutterRingView.widthAnchor.constraint(equalToConstant: 90),
-            shutterRingView.heightAnchor.constraint(equalToConstant: 90),
+            shutterRingView.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -40),
+            shutterRingView.widthAnchor.constraint(equalToConstant: 82),
+            shutterRingView.heightAnchor.constraint(equalToConstant: 82),
             shutterButton.centerXAnchor.constraint(equalTo: shutterRingView.centerXAnchor),
             shutterButton.centerYAnchor.constraint(equalTo: shutterRingView.centerYAnchor),
-            shutterButton.widthAnchor.constraint(equalToConstant: 72),
-            shutterButton.heightAnchor.constraint(equalToConstant: 72),
+            shutterButton.widthAnchor.constraint(equalToConstant: 66),
+            shutterButton.heightAnchor.constraint(equalToConstant: 66),
 
             libraryButton.centerYAnchor.constraint(equalTo: shutterButton.centerYAnchor),
-            libraryButton.trailingAnchor.constraint(equalTo: shutterButton.leadingAnchor, constant: -58),
-            libraryButton.widthAnchor.constraint(equalToConstant: 48),
-            libraryButton.heightAnchor.constraint(equalToConstant: 48),
+            libraryButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            libraryButton.widthAnchor.constraint(equalToConstant: 32),
+            libraryButton.heightAnchor.constraint(equalToConstant: 32),
 
-            flashButton.centerYAnchor.constraint(equalTo: shutterButton.centerYAnchor),
-            flashButton.leadingAnchor.constraint(equalTo: shutterButton.trailingAnchor, constant: 58),
-            flashButton.widthAnchor.constraint(equalToConstant: 48),
-            flashButton.heightAnchor.constraint(equalToConstant: 48),
+            flashButton.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            flashButton.topAnchor.constraint(equalTo: content.topAnchor, constant: 18),
+            flashButton.widthAnchor.constraint(equalToConstant: 36),
+            flashButton.heightAnchor.constraint(equalToConstant: 36),
 
-            recordTimeLabel.centerYAnchor.constraint(equalTo: shutterButton.centerYAnchor),
-            recordTimeLabel.leadingAnchor.constraint(equalTo: shutterButton.trailingAnchor, constant: 48),
-            recordTimeLabel.widthAnchor.constraint(equalToConstant: 72)
+            cameraSwitchButton.widthAnchor.constraint(equalToConstant: 32),
+            cameraSwitchButton.heightAnchor.constraint(equalToConstant: 32),
+            lensZoomButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 68),
+            lensZoomButton.heightAnchor.constraint(equalToConstant: 32),
+
+            recordTimeLabel.centerXAnchor.constraint(equalTo: content.centerXAnchor),
+            recordTimeLabel.bottomAnchor.constraint(equalTo: shutterRingView.topAnchor, constant: -5),
+            recordTimeLabel.widthAnchor.constraint(equalToConstant: 72),
+
+            parameterDisplay.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+            parameterDisplay.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+            parameterDisplay.topAnchor.constraint(equalTo: content.topAnchor, constant: 58),
+            parameterDisplay.heightAnchor.constraint(equalToConstant: 88),
+            parameterStack.leadingAnchor.constraint(equalTo: parameterDisplay.leadingAnchor, constant: 8),
+            parameterStack.trailingAnchor.constraint(equalTo: parameterDisplay.trailingAnchor, constant: -8),
+            parameterStack.topAnchor.constraint(equalTo: parameterDisplay.topAnchor, constant: 6),
+            parameterStack.bottomAnchor.constraint(equalTo: parameterDisplay.bottomAnchor, constant: -32),
+
+            sourceColorButton.leadingAnchor.constraint(equalTo: parameterDisplay.leadingAnchor, constant: 9),
+            sourceColorButton.bottomAnchor.constraint(equalTo: parameterDisplay.bottomAnchor, constant: -5),
+            sourceColorButton.widthAnchor.constraint(equalToConstant: 106),
+            sourceColorButton.heightAnchor.constraint(equalToConstant: 28),
+            styleButton.trailingAnchor.constraint(equalTo: parameterDisplay.trailingAnchor, constant: -9),
+            styleButton.bottomAnchor.constraint(equalTo: parameterDisplay.bottomAnchor, constant: -5),
+            styleButton.widthAnchor.constraint(equalToConstant: 127),
+            styleButton.heightAnchor.constraint(equalToConstant: 28),
+
+            modeControl.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            modeControl.centerYAnchor.constraint(equalTo: shutterButton.centerYAnchor),
+            modeControl.widthAnchor.constraint(equalToConstant: 100),
+            modeControl.heightAnchor.constraint(equalToConstant: 38)
         ])
+        NSLayoutConstraint.activate(expandedDialConstraints)
+        controlsTitleBar.isHidden = true
+        cameraControlsStack.isHidden = false
+        cameraSwitchButton.isHidden = false
+        rawPreviewButton.isHidden = true
+        updateLensZoomMenu()
+        updateCameraSwitchButton()
+        libraryButton.setImage(UIImage(systemName: "photo.on.rectangle"), for: .normal)
+        libraryButton.accessibilityLabel = "Original preview"
+        libraryButton.accessibilityValue = "Off"
+        libraryButton.addTarget(self, action: #selector(toggleRawPreview), for: .touchUpInside)
+        updateShutterAppearance()
+    }
+
+    @objc private func toggleControlsPanel() {
+        setControlsPanelCollapsed(!isPanelCollapsed)
+    }
+
+    @objc private func handleControlsPanelDrag(_ gesture: UIPanGestureRecognizer) {
+        guard gesture.state == .ended else { return }
+        let verticalDistance = gesture.translation(in: view).y
+        if verticalDistance < -24, !isPanelCollapsed {
+            setControlsPanelCollapsed(true)
+        } else if verticalDistance > 24, isPanelCollapsed {
+            setControlsPanelCollapsed(false)
+        }
+    }
+
+    private func setControlsPanelCollapsed(_ collapsed: Bool) {
+        guard collapsed != isPanelCollapsed else { return }
+        view.layoutIfNeeded()
+        isPanelCollapsed = collapsed
+
+        let adjustableControls: [UIView] = [parameterDisplay, cellDial, contrastDial, saturationDial, cameraControlsStack, flashButton]
+        if collapsed {
+            NSLayoutConstraint.deactivate(expandedDialConstraints)
+            minimumPanelHeightConstraint.isActive = false
+            collapsedPanelHeightConstraint.isActive = true
+            adjustableControls.forEach { $0.isHidden = true }
+        } else {
+            collapsedPanelHeightConstraint.isActive = false
+            minimumPanelHeightConstraint.isActive = true
+            NSLayoutConstraint.activate(expandedDialConstraints)
+            adjustableControls.forEach { $0.isHidden = false }
+        }
+
+        updateCameraDependentControls()
+        panelGrip.setImage(UIImage(systemName: collapsed ? "chevron.up" : "chevron.down"), for: .normal)
+        panelGrip.accessibilityLabel = collapsed ? "Expand camera controls" : "Collapse camera controls"
+        panelGrip.accessibilityValue = collapsed ? "Collapsed" : "Expanded"
+        panelGrip.accessibilityHint = collapsed ? "Tap to expand controls or swipe down" : "Tap to collapse controls or swipe up"
+        UIView.animate(withDuration: 0.28, delay: 0, usingSpringWithDamping: 0.88, initialSpringVelocity: 0.15) {
+            self.view.layoutIfNeeded()
+        }
     }
 
     private func buildToast() {
@@ -766,7 +1507,7 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
         NSLayoutConstraint.activate([
             toastLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            toastLabel.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -224),
+            toastLabel.bottomAnchor.constraint(equalTo: controlsPanel.topAnchor, constant: -12),
             toastLabel.heightAnchor.constraint(equalToConstant: 36),
             toastLabel.widthAnchor.constraint(greaterThanOrEqualToConstant: 180)
         ])
@@ -830,8 +1571,10 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             DispatchQueue.main.async {
                 self.statusLabel.text = "ASCII LIVE"
                 self.showToast("Native camera ready")
-                self.refreshLensControls(for: device)
+                self.updateLensZoomMenu()
+                self.updateCameraSwitchButton()
                 self.updateCameraDependentControls()
+                self.updateClassicMenus()
             }
         }
     }
@@ -857,27 +1600,22 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         return ([CGFloat(1)] + switchFactors).map { (label: base * $0, zoom: $0) }
     }
 
-    private func refreshLensControls(for device: AVCaptureDevice) {
-        lensStack.arrangedSubviews.forEach {
-            lensStack.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        let factors = nativeLensFactors(for: device)
-        factors.forEach { option in
-            let button = UIButton(type: .system)
-            button.setTitle(zoomTitle(option.label), for: .normal)
-            button.titleLabel?.font = .monospacedDigitSystemFont(ofSize: 12, weight: .bold)
-            button.tintColor = abs(option.zoom - selectedZoomFactor) < 0.05 ? .white : .black
-            button.backgroundColor = abs(option.zoom - selectedZoomFactor) < 0.05
-                ? .black
-                : .white
-            button.layer.borderWidth = 1.5
-            button.layer.borderColor = UIColor.black.cgColor
-            button.widthAnchor.constraint(equalToConstant: 36).isActive = true
-            button.heightAnchor.constraint(equalToConstant: 32).isActive = true
-            button.addAction(UIAction { [weak self] _ in self?.selectLensZoom(option.zoom) }, for: .touchUpInside)
-            lensStack.addArrangedSubview(button)
-        }
+    private func updateLensZoomMenu() {
+        let factors = cameraDevice.map { nativeLensFactors(for: $0) } ?? []
+        lensZoomButton.isEnabled = cameraDevice != nil
+        lensZoomButton.accessibilityLabel = "Lens zoom"
+        lensZoomButton.accessibilityValue = zoomTitle(selectedZoomFactor)
+        lensZoomButton.menu = UIMenu(title: "Lens", children: factors.map { option in
+            UIAction(
+                title: zoomTitle(option.label),
+                state: abs(option.zoom - selectedZoomFactor) < 0.05 ? .on : .off
+            ) { [weak self] _ in
+                self?.selectLensZoom(option.zoom)
+            }
+        })
+        var configuration = lensZoomButton.configuration
+        configuration?.title = zoomTitle(selectedZoomFactor)
+        lensZoomButton.configuration = configuration
     }
 
     private func zoomTitle(_ factor: CGFloat) -> String {
@@ -890,7 +1628,8 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             return
         }
         selectedZoomFactor = factor
-        if let device = cameraDevice { refreshLensControls(for: device) }
+        updateLensZoomMenu()
+        updateCameraSwitchButton()
         cameraQueue.async { [weak self] in
             guard let device = self?.cameraDevice else { return }
             do {
@@ -945,16 +1684,23 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
             DispatchQueue.main.async {
                 self.cameraSwitchButton.isEnabled = true
-                self.refreshLensControls(for: device)
+                self.updateLensZoomMenu()
+                self.updateCameraSwitchButton()
                 self.updateCameraDependentControls()
+                self.updateClassicMenus()
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
             }
         }
     }
 
     private func updateCameraDependentControls() {
-        flashButton.isHidden = captureMode == .video || cameraPosition == .front || cameraDevice?.hasTorch != true
+        let hidesFlash = captureMode == .video || cameraPosition == .front || cameraDevice?.hasTorch != true
+        flashButton.isHidden = isPanelCollapsed || hidesFlash
         recordTimeLabel.isHidden = captureMode == .photo
+    }
+
+    private func updateCameraSwitchButton() {
+        cameraSwitchButton.accessibilityValue = cameraPosition == .front ? "Front" : "Rear"
     }
 
     private func showPermissionState() {
@@ -966,7 +1712,8 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         let now = CACurrentMediaTime()
-        guard now - lastRenderTime > 1.0 / 6.0 else { return }
+        let targetFPS = RealtimeRenderLimits.targetPreviewFramesPerSecond(forCellSize: cellPointSize)
+        guard now - lastRenderTime > 1.0 / targetFPS else { return }
         guard previewUpdateGate.wait(timeout: .now()) == .success else { return }
         lastRenderTime = now
 
@@ -975,12 +1722,13 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             return
         }
 
-        let rendered: (filtered: UIImage, raw: UIImage?)? = autoreleasepool {
+        let rendered: (filtered: UIImage, raw: UIImage?, rawThumbnail: UIImage?)? = autoreleasepool {
             let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
             guard let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return nil }
             let filtered = renderASCIIImage(from: cgImage, timestamp: now)
             let raw = (isRawPreviewVisible || keepOriginalMedia || isRecording) ? UIImage(cgImage: cgImage) : nil
-            return (filtered, raw)
+            let rawThumbnail = isRawPreviewVisible ? renderRawThumbnail(from: cgImage) : nil
+            return (filtered, raw, rawThumbnail)
         }
         guard let rendered else {
             previewUpdateGate.signal()
@@ -997,11 +1745,7 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             if self.keepOriginalMedia { self.lastOriginalImage = rendered.raw }
             self.previewImageView.image = rendered.filtered
             if self.isRawPreviewVisible {
-                self.rawPreviewImageView.image = rendered.raw.map { image in
-                    UIGraphicsImageRenderer(size: CGSize(width: 76, height: 104)).image { _ in
-                        image.draw(in: CGRect(x: 0, y: 0, width: 76, height: 104))
-                    }
-                }
+                self.rawPreviewImageView.image = rendered.rawThumbnail
             }
             self.previewUpdateGate.signal()
         }
@@ -1019,7 +1763,8 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
     private func renderASCIIImage(from cgImage: CGImage, timestamp: TimeInterval) -> UIImage {
         let outputSize = CGSize(width: 360, height: 490)
-        let cell = max(10, cellPointSize * outputSize.width / 720)
+        let safeCellSize = max(RealtimeRenderLimits.minimumCellSize, cellPointSize)
+        let cell = safeCellSize * outputSize.width / 720
         let columns = max(18, Int(outputSize.width / cell))
         let rows = max(24, Int(outputSize.height / cell))
         let samples = downsample(cgImage: cgImage, columns: columns, rows: rows, outputSize: outputSize)
@@ -1027,7 +1772,7 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = true
-        return UIGraphicsImageRenderer(size: outputSize, format: format).image { context in
+        let rendered = UIGraphicsImageRenderer(size: outputSize, format: format).image { context in
             UIColor.black.setFill()
             context.fill(CGRect(origin: .zero, size: outputSize))
 
@@ -1073,6 +1818,56 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             }
             drawPostFX(in: context.cgContext, size: outputSize)
         }
+        guard let palette = activePaletteColors else { return rendered }
+        return quantizeToPalette(rendered, palette: palette)
+    }
+
+    private func quantizeToPalette(_ image: UIImage, palette: [UIColor]) -> UIImage {
+        guard let source = image.cgImage, !palette.isEmpty else { return image }
+        let width = source.width
+        let height = source.height
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let rgb = palette.map { color -> (CGFloat, CGFloat, CGFloat) in
+            let components = color.rgba
+            return (components.red, components.green, components.blue)
+        }
+        let quantized = pixels.withUnsafeMutableBytes { buffer -> CGImage? in
+            guard let baseAddress = buffer.baseAddress,
+                  let context = CGContext(
+                    data: baseAddress,
+                    width: width,
+                    height: height,
+                    bitsPerComponent: 8,
+                    bytesPerRow: width * 4,
+                    space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  ) else { return nil }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
+            for index in stride(from: 0, to: buffer.count, by: 4) {
+                let red = CGFloat(buffer[index]) / 255
+                let green = CGFloat(buffer[index + 1]) / 255
+                let blue = CGFloat(buffer[index + 2]) / 255
+                var nearest = rgb[0]
+                var distance = CGFloat.greatestFiniteMagnitude
+                for candidate in rgb {
+                    let dr = red - candidate.0
+                    let dg = green - candidate.1
+                    let db = blue - candidate.2
+                    let candidateDistance = dr * dr * 0.30 + dg * dg * 0.59 + db * db * 0.11
+                    if candidateDistance < distance {
+                        nearest = candidate
+                        distance = candidateDistance
+                    }
+                }
+                buffer[index] = UInt8((nearest.0 * 255).rounded())
+                buffer[index + 1] = UInt8((nearest.1 * 255).rounded())
+                buffer[index + 2] = UInt8((nearest.2 * 255).rounded())
+                buffer[index + 3] = 255
+            }
+            return context.makeImage()
+        }
+        guard let quantized else { return image }
+        return UIImage(cgImage: quantized, scale: image.scale, orientation: image.imageOrientation)
     }
 
     private func downsample(cgImage: CGImage, columns: Int, rows: Int, outputSize: CGSize) -> [PixelSample] {
@@ -1471,9 +2266,11 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
 
     private func updateShutterAppearance() {
         if captureMode == .video {
-            shutterButton.backgroundColor = isRecording ? UIColor(white: 0.35, alpha: 1) : .black
+            shutterButton.backgroundColor = UIColor(red: 0.93, green: 0.29, blue: 0.24, alpha: 1)
+            shutterButton.layer.cornerRadius = isRecording ? 15 : 33
         } else {
-            shutterButton.backgroundColor = .white
+            shutterButton.backgroundColor = UIColor(red: 0.94, green: 0.91, blue: 0.86, alpha: 1)
+            shutterButton.layer.cornerRadius = 33
         }
     }
 
@@ -1678,41 +2475,119 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
     }
 
     @objc private func showStyleSheet() {
-        let sheet = StyleSheetViewController(
-            styles: ASCIIStyle.allCases,
-            selectedStyle: currentStyle,
-            theme: currentTheme,
-            colorEnabled: isColorEnabled,
-            monochromeColor: monochromeColor,
-            cellSize: Float(cellPointSize),
-            contrast: Float(contrastPercent),
-            brightness: Float(brightnessPercent),
-            dither: Float(ditherPercent),
-            saturation: Float(saturationPercent),
-            originalLayerEnabled: originalLayerEnabled,
-            originalLayerOpacity: Float(originalLayerOpacity)
-        )
-        sheet.delegate = self
-        if let presentation = sheet.sheetPresentationController {
-            if #available(iOS 16.0, *) {
-                let compactID = UISheetPresentationController.Detent.Identifier("ascii-cam-compact")
-                let compact = UISheetPresentationController.Detent.custom(identifier: compactID) { context in
-                    min(240, max(220, context.maximumDetentValue * 0.27))
-                }
-                presentation.detents = [compact]
-                presentation.selectedDetentIdentifier = compactID
-                presentation.largestUndimmedDetentIdentifier = compactID
-            } else {
-                presentation.detents = [.medium()]
-                presentation.largestUndimmedDetentIdentifier = .medium
+        let paletteSwatches = (ThemePalette.allCases.map { ($0.title, $0.colors) } + savedThemePalettes.map { ($0.name, $0.colors) })
+            .reduce(into: [String: [String]]()) { result, entry in
+                result[entry.0] = entry.1.map(SavedThemePalette.hex(from:))
             }
+        let form = NativeTuneView(
+            cellSize: Double(cellPointSize),
+            contrast: Double(contrastPercent),
+            brightness: Double(brightnessPercent),
+            saturation: Double(saturationPercent),
+            colorMode: activePaletteColors != nil ? "Theme Palette" : (isColorEnabled ? "Full Color" : "Monochrome"),
+            paletteName: activePaletteTitle ?? "UISDC 01 · Harbor",
+            paletteSwatches: paletteSwatches,
+            originalLayerEnabled: originalLayerEnabled,
+            originalLayerOpacity: Double(originalLayerOpacity),
+            keepOriginalMedia: keepOriginalMedia,
+            theme: currentTheme,
+            onCellSize: { [weak self] value in
+                self?.cellPointSize = CGFloat(value)
+                self?.cellDial.value = CGFloat(value)
+                self?.cellValueLabel.text = "\(Int(value))"
+            },
+            onContrast: { [weak self] value in
+                self?.contrastPercent = CGFloat(value)
+                self?.contrastDial.value = CGFloat(value)
+                self?.contrastValueLabel.text = "\(Int(value))"
+            },
+            onBrightness: { [weak self] value in
+                self?.brightnessPercent = CGFloat(value)
+            },
+            onSaturation: { [weak self] value in
+                guard let self else { return }
+                self.saturationPercent = CGFloat(value)
+                self.saturationDial.value = CGFloat(value)
+                self.updateSaturationDialAppearance()
+            },
+            onColorMode: { [weak self] mode in
+                guard let self else { return }
+                if mode == "Theme Palette" {
+                    self.selectPalette(named: self.tunePaletteName)
+                } else {
+                    self.clearPaletteSelection()
+                    self.isColorEnabled = mode == "Full Color"
+                }
+                self.updateSourceColorMenu()
+            },
+            onPalette: { [weak self] title in
+                guard let self else { return }
+                self.tunePaletteName = title
+                self.selectPalette(named: title)
+            },
+            onOriginalLayerEnabled: { [weak self] enabled in
+                self?.originalLayerEnabled = enabled
+                UserDefaults.standard.set(enabled, forKey: "asciiCamOriginalLayerEnabled")
+            },
+            onOriginalLayerOpacity: { [weak self] value in
+                self?.originalLayerOpacity = CGFloat(value)
+                UserDefaults.standard.set(value, forKey: "asciiCamOriginalLayerOpacity")
+            },
+            onKeepOriginalMedia: { [weak self] enabled in
+                self?.keepOriginalMedia = enabled
+                if !enabled { self?.lastOriginalImage = nil }
+                UserDefaults.standard.set(enabled, forKey: "asciiCamKeepOriginalMedia")
+            },
+            onTheme: { [weak self] theme in
+                self?.currentTheme = theme
+                UserDefaults.standard.set(theme.rawValue, forKey: "asciiCamTheme")
+                self?.applyTheme()
+            },
+            onReset: { [weak self] in self?.resetTuneValues() }
+        )
+        let sheet = UIHostingController(rootView: form)
+        if let presentation = sheet.sheetPresentationController {
+            presentation.detents = [.medium(), .large()]
+            presentation.selectedDetentIdentifier = .medium
+            presentation.largestUndimmedDetentIdentifier = .medium
             presentation.prefersGrabberVisible = true
             presentation.prefersScrollingExpandsWhenScrolledToEdge = false
             presentation.prefersEdgeAttachedInCompactHeight = true
             presentation.widthFollowsPreferredContentSizeWhenEdgeAttached = true
-            presentation.preferredCornerRadius = currentTheme == .retroOS ? 4 : 0
+            presentation.preferredCornerRadius = 20
         }
         present(sheet, animated: true)
+    }
+
+    private func resetTuneValues() {
+        isColorEnabled = true
+        clearPaletteSelection()
+        monochromeColor = UIColor(red: 0.95, green: 0.64, blue: 0.18, alpha: 1)
+        cellPointSize = 12
+        contrastPercent = 118
+        brightnessPercent = 0
+        saturationPercent = 118
+        originalLayerEnabled = true
+        originalLayerOpacity = 30
+        cellDial.value = cellPointSize
+        contrastDial.value = contrastPercent
+        saturationDial.value = saturationPercent
+        updateSaturationDialAppearance()
+        cellValueLabel.text = "12"
+        contrastValueLabel.text = "118"
+        updateSourceColorMenu()
+        UserDefaults.standard.set(true, forKey: "asciiCamOriginalLayerEnabled")
+        UserDefaults.standard.set(30.0, forKey: "asciiCamOriginalLayerOpacity")
+    }
+
+    private var tunePaletteName: String {
+        get { activePaletteTitle ?? "UISDC 01 · Harbor" }
+        set { _tunePaletteName = newValue }
+    }
+
+    private var _tunePaletteName: String {
+        get { UserDefaults.standard.string(forKey: "asciiCamTunePaletteName") ?? "UISDC 01 · Harbor" }
+        set { UserDefaults.standard.set(newValue, forKey: "asciiCamTunePaletteName") }
     }
 
     @objc private func showSettings() {
@@ -1721,6 +2596,9 @@ final class NativeCameraViewController: UIViewController, AVCaptureVideoDataOutp
             self?.keepOriginalMedia = enabled
             if !enabled { self?.lastOriginalImage = nil }
             UserDefaults.standard.set(enabled, forKey: "asciiCamKeepOriginalMedia")
+        }
+        settings.onSelectTheme = { [weak self, weak settings] in
+            settings?.dismiss(animated: false) { self?.showThemePicker() }
         }
         settings.modalPresentationStyle = .overFullScreen
         settings.modalTransitionStyle = .crossDissolve
@@ -1798,18 +2676,26 @@ extension NativeCameraViewController: StyleSheetViewControllerDelegate {
 
     func styleSheet(_ controller: StyleSheetViewController, didChangeColorEnabled enabled: Bool) {
         isColorEnabled = enabled
+        clearPaletteSelection()
+        updateSourceColorMenu()
     }
 
     func styleSheet(_ controller: StyleSheetViewController, didChangeMonochromeColor color: UIColor) {
         monochromeColor = color
+        clearPaletteSelection()
+        updateSourceColorMenu()
     }
 
     func styleSheet(_ controller: StyleSheetViewController, didChangeCellSize size: Float) {
         cellPointSize = CGFloat(size)
+        cellDial.value = cellPointSize
+        cellValueLabel.text = "\(Int(cellPointSize.rounded()))"
     }
 
     func styleSheet(_ controller: StyleSheetViewController, didChangeContrast value: Float) {
         contrastPercent = CGFloat(value)
+        contrastDial.value = contrastPercent
+        contrastValueLabel.text = "\(Int(contrastPercent.rounded()))"
     }
 
     func styleSheet(_ controller: StyleSheetViewController, didChangeBrightness value: Float) {
@@ -1822,6 +2708,8 @@ extension NativeCameraViewController: StyleSheetViewControllerDelegate {
 
     func styleSheet(_ controller: StyleSheetViewController, didChangeSaturation value: Float) {
         saturationPercent = CGFloat(value)
+        saturationDial.value = saturationPercent
+        updateSaturationDialAppearance()
     }
 
     func styleSheet(_ controller: StyleSheetViewController, didChangeOriginalLayerEnabled enabled: Bool) {
@@ -1844,6 +2732,13 @@ extension NativeCameraViewController: StyleSheetViewControllerDelegate {
         saturationPercent = 118
         originalLayerEnabled = true
         originalLayerOpacity = 30
+        cellDial.value = cellPointSize
+        contrastDial.value = contrastPercent
+        saturationDial.value = saturationPercent
+        updateSaturationDialAppearance()
+        cellValueLabel.text = "12"
+        contrastValueLabel.text = "118"
+        updateSourceColorMenu()
         UserDefaults.standard.set(true, forKey: "asciiCamOriginalLayerEnabled")
         UserDefaults.standard.set(30.0, forKey: "asciiCamOriginalLayerOpacity")
     }
@@ -1865,6 +2760,7 @@ protocol StyleSheetViewControllerDelegate: AnyObject {
 
 final class RetroSettingsViewController: UIViewController {
     var onChange: ((Bool) -> Void)?
+    var onSelectTheme: (() -> Void)?
     private let theme: AppTheme
     private let initialValue: Bool
 
@@ -1928,6 +2824,26 @@ final class RetroSettingsViewController: UIViewController {
         note.numberOfLines = 3
         window.addSubview(note)
 
+        let themeLabel = UILabel()
+        themeLabel.translatesAutoresizingMaskIntoConstraints = false
+        themeLabel.text = "APP THEME"
+        themeLabel.textColor = colors.ink
+        themeLabel.font = .monospacedSystemFont(ofSize: 12, weight: .bold)
+        window.addSubview(themeLabel)
+
+        let themeSelector = UIButton(type: .system)
+        themeSelector.translatesAutoresizingMaskIntoConstraints = false
+        themeSelector.setTitle("\(theme.title)  ▾", for: .normal)
+        themeSelector.titleLabel?.font = .monospacedSystemFont(ofSize: 11, weight: .bold)
+        themeSelector.tintColor = colors.ink
+        themeSelector.backgroundColor = colors.panel
+        themeSelector.layer.borderWidth = 1
+        themeSelector.layer.borderColor = colors.ink.cgColor
+        themeSelector.layer.cornerRadius = theme == .retroOS ? 3 : 0
+        themeSelector.accessibilityLabel = "Theme, \(theme.title)"
+        themeSelector.addAction(UIAction { [weak self] _ in self?.onSelectTheme?() }, for: .touchUpInside)
+        window.addSubview(themeSelector)
+
         let done = UIButton(type: .system)
         done.translatesAutoresizingMaskIntoConstraints = false
         done.setTitle("OK", for: .normal)
@@ -1944,7 +2860,7 @@ final class RetroSettingsViewController: UIViewController {
             window.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             window.centerYAnchor.constraint(equalTo: view.centerYAnchor),
             window.widthAnchor.constraint(equalToConstant: 326),
-            window.heightAnchor.constraint(equalToConstant: 190),
+            window.heightAnchor.constraint(equalToConstant: 238),
             titleBar.leadingAnchor.constraint(equalTo: window.leadingAnchor),
             titleBar.trailingAnchor.constraint(equalTo: window.trailingAnchor),
             titleBar.topAnchor.constraint(equalTo: window.topAnchor),
@@ -1957,7 +2873,15 @@ final class RetroSettingsViewController: UIViewController {
             note.leadingAnchor.constraint(equalTo: label.leadingAnchor),
             note.trailingAnchor.constraint(equalTo: window.trailingAnchor, constant: -16),
             note.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 12),
+            themeLabel.leadingAnchor.constraint(equalTo: label.leadingAnchor),
+            themeLabel.centerYAnchor.constraint(equalTo: themeSelector.centerYAnchor),
+            themeLabel.trailingAnchor.constraint(lessThanOrEqualTo: themeSelector.leadingAnchor, constant: -8),
+            themeSelector.topAnchor.constraint(equalTo: note.bottomAnchor, constant: 16),
+            themeSelector.trailingAnchor.constraint(equalTo: window.trailingAnchor, constant: -16),
+            themeSelector.widthAnchor.constraint(equalToConstant: 134),
+            themeSelector.heightAnchor.constraint(equalToConstant: 32),
             done.trailingAnchor.constraint(equalTo: window.trailingAnchor, constant: -16),
+            done.topAnchor.constraint(greaterThanOrEqualTo: themeSelector.bottomAnchor, constant: 10),
             done.bottomAnchor.constraint(equalTo: window.bottomAnchor, constant: -14),
             done.widthAnchor.constraint(equalToConstant: 72),
             done.heightAnchor.constraint(equalToConstant: 32)
@@ -2043,6 +2967,742 @@ final class RetroThemePickerViewController: UIViewController {
 extension RetroThemePickerViewController: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         touch.view === view
+    }
+}
+
+private final class PaletteEditorViewController: UIViewController, UIColorPickerViewControllerDelegate {
+    var onSave: ((SavedThemePalette) -> Void)?
+    private var palette: SavedThemePalette
+    private let showRandomize: Bool
+    private let nameField = UITextField()
+    private var swatchButtons: [UIButton] = []
+    private var selectedColorIndex = 0
+
+    init(palette: SavedThemePalette, showRandomize: Bool) {
+        self.palette = palette
+        self.showRandomize = showRandomize
+        super.init(nibName: nil, bundle: nil)
+        title = "New Palette"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemGroupedBackground
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .cancel, target: self, action: #selector(cancel))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .save, target: self, action: #selector(save))
+        buildEditor()
+    }
+
+    private func buildEditor() {
+        let titleLabel = UILabel()
+        titleLabel.text = "Palette name"
+        titleLabel.font = .preferredFont(forTextStyle: .headline)
+        nameField.text = palette.name
+        nameField.borderStyle = .roundedRect
+        nameField.backgroundColor = .secondarySystemGroupedBackground
+        nameField.autocapitalizationType = .words
+        nameField.placeholder = "My Palette"
+
+        let swatches = UIStackView()
+        swatches.axis = .horizontal
+        swatches.distribution = .fillEqually
+        swatches.spacing = 12
+        for (index, color) in palette.colors.enumerated() {
+            let button = UIButton(type: .system)
+            button.tag = index
+            button.backgroundColor = color
+            button.layer.cornerRadius = 13
+            button.layer.borderColor = UIColor.label.withAlphaComponent(0.25).cgColor
+            button.layer.borderWidth = 1
+            button.heightAnchor.constraint(equalToConstant: 58).isActive = true
+            button.setTitle("\(index + 1)", for: .normal)
+            button.setTitleColor(color.accessibilityContrastColor, for: .normal)
+            button.titleLabel?.font = .monospacedSystemFont(ofSize: 15, weight: .bold)
+            button.addTarget(self, action: #selector(editColor(_:)), for: .touchUpInside)
+            swatchButtons.append(button)
+            swatches.addArrangedSubview(button)
+        }
+
+        let hint = UILabel()
+        hint.text = "Tap a swatch to choose its color. The image will use only these four colors."
+        hint.textColor = .secondaryLabel
+        hint.font = .preferredFont(forTextStyle: .footnote)
+        hint.numberOfLines = 0
+
+        let stack = UIStackView(arrangedSubviews: [titleLabel, nameField, swatches, hint])
+        stack.axis = .vertical
+        stack.spacing = 14
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 22),
+            stack.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -22),
+            stack.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 24)
+        ])
+        if showRandomize {
+            let randomButton = UIButton(type: .system)
+            randomButton.setTitle("Generate another random palette", for: .normal)
+            randomButton.setImage(UIImage(systemName: "dice"), for: .normal)
+            randomButton.configuration = .bordered()
+            randomButton.addTarget(self, action: #selector(randomize), for: .touchUpInside)
+            stack.addArrangedSubview(randomButton)
+        }
+    }
+
+    @objc private func editColor(_ sender: UIButton) {
+        selectedColorIndex = sender.tag
+        let picker = UIColorPickerViewController()
+        picker.selectedColor = palette.colors[selectedColorIndex]
+        picker.supportsAlpha = false
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func colorPickerViewControllerDidSelectColor(_ viewController: UIColorPickerViewController) {
+        guard palette.hexColors.indices.contains(selectedColorIndex) else { return }
+        palette.hexColors[selectedColorIndex] = SavedThemePalette.hex(from: viewController.selectedColor)
+        swatchButtons[selectedColorIndex].backgroundColor = viewController.selectedColor
+        swatchButtons[selectedColorIndex].setTitleColor(viewController.selectedColor.accessibilityContrastColor, for: .normal)
+    }
+
+    @objc private func randomize() {
+        palette = .random(name: nameField.text?.isEmpty == false ? nameField.text! : "Random Palette")
+        for (index, color) in palette.colors.enumerated() {
+            swatchButtons[index].backgroundColor = color
+            swatchButtons[index].setTitleColor(color.accessibilityContrastColor, for: .normal)
+        }
+    }
+
+    @objc private func save() {
+        let name = nameField.text?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name?.isEmpty == false, palette.colors.count == 4 else {
+            let alert = UIAlertController(title: "Palette name required", message: "Enter a name and choose four colors.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, animated: true)
+            return
+        }
+        palette.name = name!
+        onSave?(palette)
+        dismiss(animated: true)
+    }
+
+    @objc private func cancel() { dismiss(animated: true) }
+}
+
+private final class PaletteLibraryViewController: UITableViewController {
+    var onSelect: ((SavedThemePalette) -> Void)?
+    var onDelete: (([SavedThemePalette]) -> Void)?
+    var onCreate: ((SavedThemePalette, Bool) -> Void)?
+    private var palettes: [SavedThemePalette]
+
+    init(palettes: [SavedThemePalette]) {
+        self.palettes = palettes
+        super.init(style: .insetGrouped)
+        title = "Saved Palettes"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        navigationItem.leftBarButtonItem = UIBarButtonItem(barButtonSystemItem: .done, target: self, action: #selector(done))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(barButtonSystemItem: .add, target: self, action: #selector(addPalette))
+        tableView.register(UITableViewCell.self, forCellReuseIdentifier: "Palette")
+        tableView.rowHeight = 64
+        tableView.backgroundColor = .systemGroupedBackground
+        let empty = UILabel()
+        empty.text = "No saved palettes yet.\nTap + to create one or generate it randomly."
+        empty.textColor = .secondaryLabel
+        empty.textAlignment = .center
+        empty.numberOfLines = 0
+        tableView.backgroundView = palettes.isEmpty ? empty : nil
+    }
+
+    func reloadPalettes(_ updated: [SavedThemePalette]) {
+        palettes = updated
+        tableView.reloadData()
+        if let empty = tableView.backgroundView as? UILabel {
+            empty.isHidden = !updated.isEmpty
+        }
+    }
+
+    override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int { palettes.count }
+
+    override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        let cell = tableView.dequeueReusableCell(withIdentifier: "Palette", for: indexPath)
+        let palette = palettes[indexPath.row]
+        var content = cell.defaultContentConfiguration()
+        content.text = palette.name
+        content.secondaryText = palette.hexColors.joined(separator: "  ")
+        content.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 10, weight: .regular)
+        cell.contentConfiguration = content
+        cell.accessoryType = .disclosureIndicator
+        let strip = UIStackView()
+        strip.axis = .horizontal
+        strip.spacing = 3
+        strip.frame = CGRect(x: 0, y: 0, width: 56, height: 24)
+        for color in palette.colors {
+            let swatch = UIView()
+            swatch.backgroundColor = color
+            swatch.layer.cornerRadius = 4
+            strip.addArrangedSubview(swatch)
+            swatch.widthAnchor.constraint(equalToConstant: 12).isActive = true
+        }
+        cell.accessoryView = strip
+        return cell
+    }
+
+    override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        let palette = palettes[indexPath.row]
+        onSelect?(palette)
+        dismiss(animated: true)
+    }
+
+    override func tableView(_ tableView: UITableView, canEditRowAt indexPath: IndexPath) -> Bool { true }
+
+    override func tableView(_ tableView: UITableView, commit editingStyle: UITableViewCell.EditingStyle, forRowAt indexPath: IndexPath) {
+        guard editingStyle == .delete else { return }
+        palettes.remove(at: indexPath.row)
+        tableView.deleteRows(at: [indexPath], with: .automatic)
+        tableView.backgroundView?.isHidden = !palettes.isEmpty
+        onDelete?(palettes)
+    }
+
+    @objc private func addPalette() {
+        let menu = UIAlertController(title: "New Palette", message: nil, preferredStyle: .actionSheet)
+        menu.addAction(UIAlertAction(title: "Generate Random", style: .default) { [weak self] _ in
+            self?.onCreate?(.random(), true)
+        })
+        menu.addAction(UIAlertAction(title: "Choose Colors Manually", style: .default) { [weak self] _ in
+            self?.onCreate?(SavedThemePalette(name: "My Palette", hexColors: ["#F4E8D0", "#E3A857", "#547C8C", "#26343A"]), false)
+        })
+        menu.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+        if let popover = menu.popoverPresentationController {
+            popover.barButtonItem = navigationItem.rightBarButtonItem
+        }
+        present(menu, animated: true)
+    }
+
+    @objc private func done() { dismiss(animated: true) }
+}
+
+private final class SourceColorPanelViewController: UIViewController {
+    enum Mode: Int { case source, monochrome, palette }
+
+    var onMode: ((Mode) -> Void)?
+    var onSelectPalette: ((String) -> Void)?
+    var onSelectMonochromeColor: ((UIColor) -> Void)?
+    var onAddMonochromeColor: (() -> Void)?
+    var onGeneratePalette: (() -> Void)?
+    var onCreatePalette: (() -> Void)?
+    var onManagePalettes: (() -> Void)?
+
+    private let theme: AppTheme
+    private let presets: [(String, [UIColor])]
+    private let savedPalettes: [SavedThemePalette]
+    private var selectedPaletteName: String?
+    private var selectedSavedPaletteID: String?
+    private let monochromeColor: UIColor
+    private let recommendedColors: [UIColor]
+    private let customMonochromeColors: [UIColor]
+    private let modeControl = UISegmentedControl(items: ["SOURCE", "MONO", "PALETTE"])
+    private let contentStack = UIStackView()
+    private var paletteButtons: [(button: UIButton, name: String, id: String?)] = []
+    private var monochromeButtons: [(button: UIButton, color: UIColor)] = []
+    private var activeMonochromeColor: UIColor
+
+    init(
+        theme: AppTheme,
+        isColorEnabled: Bool,
+        activePaletteTitle: String?,
+        selectedPaletteName: String?,
+        presets: [(String, [UIColor])],
+        savedPalettes: [SavedThemePalette],
+        selectedSavedPaletteID: String?,
+        monochromeColor: UIColor,
+        recommendedColors: [UIColor],
+        customMonochromeColors: [UIColor]
+    ) {
+        self.theme = theme
+        self.presets = presets
+        self.savedPalettes = savedPalettes
+        self.selectedPaletteName = selectedPaletteName
+        self.selectedSavedPaletteID = selectedSavedPaletteID
+        self.monochromeColor = monochromeColor
+        self.activeMonochromeColor = monochromeColor
+        self.recommendedColors = recommendedColors
+        self.customMonochromeColors = customMonochromeColors
+        super.init(nibName: nil, bundle: nil)
+        let mode: Mode = activePaletteTitle != nil ? .palette : (isColorEnabled ? .source : .monochrome)
+        modeControl.selectedSegmentIndex = mode.rawValue
+        preferredContentSize = CGSize(width: 350, height: 570)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let colors = theme.colors
+        view.backgroundColor = colors.window
+        view.layer.cornerRadius = 10
+        view.layer.cornerCurve = .continuous
+        view.layer.borderWidth = 2
+        view.layer.borderColor = colors.ink.cgColor
+
+        let header = UIView()
+        header.translatesAutoresizingMaskIntoConstraints = false
+        header.backgroundColor = colors.title
+        let title = UILabel()
+        title.text = "COLOR CONTROL"
+        title.textColor = colors.titleText
+        title.font = .monospacedSystemFont(ofSize: 13, weight: .black)
+        title.translatesAutoresizingMaskIntoConstraints = false
+        let close = UIButton(type: .system)
+        close.setImage(UIImage(systemName: "xmark"), for: .normal)
+        close.tintColor = colors.titleText
+        close.addTarget(self, action: #selector(closePanel), for: .touchUpInside)
+        close.translatesAutoresizingMaskIntoConstraints = false
+        header.addSubview(title)
+        header.addSubview(close)
+
+        let scroll = UIScrollView()
+        scroll.translatesAutoresizingMaskIntoConstraints = false
+        scroll.alwaysBounceVertical = true
+        contentStack.axis = .vertical
+        contentStack.spacing = 13
+        contentStack.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(contentStack)
+
+        modeControl.selectedSegmentTintColor = colors.accent
+        modeControl.setTitleTextAttributes([.font: UIFont.monospacedSystemFont(ofSize: 9, weight: .bold), .foregroundColor: colors.ink], for: .normal)
+        modeControl.setTitleTextAttributes([.font: UIFont.monospacedSystemFont(ofSize: 9, weight: .bold), .foregroundColor: UIColor.white], for: .selected)
+        modeControl.addTarget(self, action: #selector(modeChanged), for: .valueChanged)
+        contentStack.addArrangedSubview(modeControl)
+
+        contentStack.addArrangedSubview(sectionLabel("THEME PALETTES"))
+        contentStack.addArrangedSubview(paletteGrid(presets.map { ($0.0, $0.1, nil as String?) }))
+
+        if !savedPalettes.isEmpty {
+            contentStack.addArrangedSubview(sectionLabel("SAVED PALETTES"))
+            contentStack.addArrangedSubview(paletteGrid(savedPalettes.map { ($0.name, $0.colors, $0.id) }))
+        }
+
+        contentStack.addArrangedSubview(sectionLabel("MONOCHROME COLOR"))
+        contentStack.addArrangedSubview(monochromeSwatches())
+        contentStack.addArrangedSubview(actionButtons())
+
+        view.addSubview(header)
+        view.addSubview(scroll)
+        NSLayoutConstraint.activate([
+            header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            header.topAnchor.constraint(equalTo: view.topAnchor),
+            header.heightAnchor.constraint(equalToConstant: 40),
+            title.leadingAnchor.constraint(equalTo: header.leadingAnchor, constant: 14),
+            title.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            close.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -10),
+            close.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 28),
+            close.heightAnchor.constraint(equalToConstant: 28),
+            scroll.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            scroll.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
+            scroll.topAnchor.constraint(equalTo: header.bottomAnchor, constant: 12),
+            scroll.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -14),
+            contentStack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            contentStack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            contentStack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            contentStack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            contentStack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor)
+        ])
+    }
+
+    private func sectionLabel(_ title: String) -> UILabel {
+        let label = UILabel()
+        label.text = title
+        label.textColor = theme.colors.ink.withAlphaComponent(0.72)
+        label.font = .monospacedSystemFont(ofSize: 9, weight: .bold)
+        return label
+    }
+
+    private func paletteGrid(_ entries: [(String, [UIColor], String?)]) -> UIView {
+        let grid = UIStackView()
+        grid.axis = .vertical
+        grid.spacing = 7
+        for start in stride(from: 0, to: entries.count, by: 2) {
+            let row = UIStackView()
+            row.axis = .horizontal
+            row.distribution = .fillEqually
+            row.spacing = 7
+            for offset in 0..<2 {
+                let index = start + offset
+                if entries.indices.contains(index) {
+                    let (title, colors, id) = entries[index]
+                    let button = paletteButton(title: title, colors: colors, selected: id.map { $0 == selectedSavedPaletteID } ?? (selectedPaletteName == title))
+                    paletteButtons.append((button, title, id))
+                    button.addAction(UIAction { [weak self] _ in
+                        self?.modeControl.selectedSegmentIndex = Mode.palette.rawValue
+                        self?.selectedPaletteName = title
+                        self?.selectedSavedPaletteID = id
+                        self?.updateSelectionHighlights()
+                        self?.onSelectPalette?(title)
+                        UISelectionFeedbackGenerator().selectionChanged()
+                    }, for: .touchUpInside)
+                    row.addArrangedSubview(button)
+                } else {
+                    row.addArrangedSubview(UIView())
+                }
+            }
+            grid.addArrangedSubview(row)
+        }
+        return grid
+    }
+
+    private func paletteButton(title: String, colors: [UIColor], selected: Bool) -> UIButton {
+        let button = UIButton(type: .system)
+        button.backgroundColor = theme.colors.panel
+        button.layer.cornerRadius = 6
+        button.layer.borderWidth = selected ? 2 : 1
+        button.layer.borderColor = (selected ? theme.colors.accent : theme.colors.ink.withAlphaComponent(0.4)).cgColor
+        button.heightAnchor.constraint(equalToConstant: 54).isActive = true
+        let swatches = UIStackView()
+        swatches.axis = .horizontal
+        swatches.distribution = .fillEqually
+        swatches.layer.cornerRadius = 2
+        swatches.clipsToBounds = true
+        swatches.translatesAutoresizingMaskIntoConstraints = false
+        colors.prefix(4).forEach { color in
+            let swatch = UIView()
+            swatch.backgroundColor = color
+            swatches.addArrangedSubview(swatch)
+        }
+        let label = UILabel()
+        label.text = title
+        label.textColor = theme.colors.ink
+        label.font = .monospacedSystemFont(ofSize: 9, weight: .bold)
+        label.adjustsFontSizeToFitWidth = true
+        label.minimumScaleFactor = 0.75
+        label.translatesAutoresizingMaskIntoConstraints = false
+        button.addSubview(swatches)
+        button.addSubview(label)
+        NSLayoutConstraint.activate([
+            swatches.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8),
+            swatches.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8),
+            swatches.topAnchor.constraint(equalTo: button.topAnchor, constant: 7),
+            swatches.heightAnchor.constraint(equalToConstant: 13),
+            label.leadingAnchor.constraint(equalTo: button.leadingAnchor, constant: 8),
+            label.trailingAnchor.constraint(equalTo: button.trailingAnchor, constant: -8),
+            label.bottomAnchor.constraint(equalTo: button.bottomAnchor, constant: -6)
+        ])
+        return button
+    }
+
+    private func monochromeSwatches() -> UIView {
+        let row = UIStackView()
+        row.axis = .horizontal
+        row.spacing = 9
+        row.alignment = .center
+        for color in recommendedColors + customMonochromeColors {
+            let selected = Self.colorsMatch(color, monochromeColor)
+            let button = colorSwatch(color, selected: selected) { [weak self] in
+                self?.modeControl.selectedSegmentIndex = Mode.monochrome.rawValue
+                self?.activeMonochromeColor = color
+                self?.updateSelectionHighlights()
+                self?.onSelectMonochromeColor?(color)
+                UISelectionFeedbackGenerator().selectionChanged()
+            }
+            monochromeButtons.append((button, color))
+            row.addArrangedSubview(button)
+        }
+        row.addArrangedSubview(colorSwatch(monochromeColor, selected: false, title: "+") { [weak self] in self?.onAddMonochromeColor?() })
+        let scroll = UIScrollView()
+        scroll.showsHorizontalScrollIndicator = false
+        scroll.addSubview(row)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+            row.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+            row.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+            row.heightAnchor.constraint(equalTo: scroll.frameLayoutGuide.heightAnchor)
+        ])
+        scroll.heightAnchor.constraint(equalToConstant: 38).isActive = true
+        return scroll
+    }
+
+    private func colorSwatch(_ color: UIColor, selected: Bool, title: String? = nil, action: @escaping () -> Void) -> UIButton {
+        let button = UIButton(type: .system)
+        button.backgroundColor = color
+        button.layer.cornerRadius = 17
+        button.layer.borderWidth = selected ? 3 : 1
+        button.layer.borderColor = (selected ? theme.colors.accent : theme.colors.ink.withAlphaComponent(0.35)).cgColor
+        button.widthAnchor.constraint(equalToConstant: 34).isActive = true
+        button.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        button.setTitle(title, for: .normal)
+        button.setTitleColor(color.accessibilityContrastColor, for: .normal)
+        button.titleLabel?.font = .systemFont(ofSize: 20, weight: .medium)
+        button.accessibilityLabel = title == "+" ? "Add custom color" : SavedThemePalette.hex(from: color)
+        button.addAction(UIAction { _ in action() }, for: .touchUpInside)
+        return button
+    }
+
+    private func actionButtons() -> UIView {
+        let actions = UIStackView()
+        actions.axis = .horizontal
+        actions.distribution = .fillEqually
+        actions.spacing = 6
+        [
+            ("dice", "Random", onGeneratePalette),
+            ("eyedropper", "Manual", onCreatePalette),
+            ("list.bullet", "Manage", onManagePalettes)
+        ].forEach { symbol, title, callback in
+            let button = UIButton(type: .system)
+            var configuration = UIButton.Configuration.bordered()
+            configuration.image = UIImage(systemName: symbol)
+            configuration.title = title
+            configuration.imagePlacement = .top
+            configuration.imagePadding = 3
+            configuration.baseForegroundColor = theme.colors.ink
+            configuration.background.strokeColor = theme.colors.ink.withAlphaComponent(0.45)
+            configuration.background.strokeWidth = 1
+            configuration.background.backgroundColor = theme.colors.panel
+            configuration.cornerStyle = theme == .retroOS ? .fixed : .medium
+            button.configuration = configuration
+            button.addAction(UIAction { _ in callback?() }, for: .touchUpInside)
+            actions.addArrangedSubview(button)
+        }
+        actions.heightAnchor.constraint(equalToConstant: 56).isActive = true
+        return actions
+    }
+
+    private func updateSelectionHighlights() {
+        for item in paletteButtons {
+            let isSelected = item.id.map { $0 == selectedSavedPaletteID } ?? (selectedPaletteName == item.name)
+            item.button.layer.borderWidth = isSelected ? 2 : 1
+            item.button.layer.borderColor = (isSelected ? theme.colors.accent : theme.colors.ink.withAlphaComponent(0.4)).cgColor
+        }
+        for item in monochromeButtons {
+            let isSelected = Self.colorsMatch(item.color, activeMonochromeColor)
+            item.button.layer.borderWidth = isSelected ? 3 : 1
+            item.button.layer.borderColor = (isSelected ? theme.colors.accent : theme.colors.ink.withAlphaComponent(0.35)).cgColor
+        }
+    }
+
+    @objc private func modeChanged() {
+        guard let mode = Mode(rawValue: modeControl.selectedSegmentIndex) else { return }
+        if mode == .palette, selectedPaletteName == nil {
+            selectedPaletteName = presets.first?.0
+        } else if mode != .palette {
+            selectedPaletteName = nil
+            selectedSavedPaletteID = nil
+        }
+        updateSelectionHighlights()
+        onMode?(mode)
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    @objc private func closePanel() { dismiss(animated: true) }
+
+    private static func colorsMatch(_ lhs: UIColor, _ rhs: UIColor) -> Bool {
+        let a = lhs.rgba
+        let b = rhs.rgba
+        return abs(a.red - b.red) < 0.01 && abs(a.green - b.green) < 0.01 && abs(a.blue - b.blue) < 0.01
+    }
+}
+
+private extension UIColor {
+    var accessibilityContrastColor: UIColor {
+        let value = rgba
+        let luminance = value.red * 0.299 + value.green * 0.587 + value.blue * 0.114
+        return luminance > 0.58 ? .black : .white
+    }
+}
+
+private struct NativeTuneView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var cellSize: Double
+    @State private var contrast: Double
+    @State private var brightness: Double
+    @State private var saturation: Double
+    @State private var colorMode: String
+    @State private var paletteName: String
+    @State private var paletteSwatches: [String: [String]]
+    @State private var originalLayerEnabled: Bool
+    @State private var originalLayerOpacity: Double
+    @State private var keepOriginalMedia: Bool
+    @State private var theme: AppTheme
+
+    let onCellSize: (Double) -> Void
+    let onContrast: (Double) -> Void
+    let onBrightness: (Double) -> Void
+    let onSaturation: (Double) -> Void
+    let onColorMode: (String) -> Void
+    let onPalette: (String) -> Void
+    let onOriginalLayerEnabled: (Bool) -> Void
+    let onOriginalLayerOpacity: (Double) -> Void
+    let onKeepOriginalMedia: (Bool) -> Void
+    let onTheme: (AppTheme) -> Void
+    let onReset: () -> Void
+
+    init(
+        cellSize: Double, contrast: Double, brightness: Double, saturation: Double,
+        colorMode: String, paletteName: String, paletteSwatches: [String: [String]],
+        originalLayerEnabled: Bool, originalLayerOpacity: Double,
+        keepOriginalMedia: Bool, theme: AppTheme,
+        onCellSize: @escaping (Double) -> Void,
+        onContrast: @escaping (Double) -> Void,
+        onBrightness: @escaping (Double) -> Void,
+        onSaturation: @escaping (Double) -> Void,
+        onColorMode: @escaping (String) -> Void,
+        onPalette: @escaping (String) -> Void,
+        onOriginalLayerEnabled: @escaping (Bool) -> Void,
+        onOriginalLayerOpacity: @escaping (Double) -> Void,
+        onKeepOriginalMedia: @escaping (Bool) -> Void,
+        onTheme: @escaping (AppTheme) -> Void,
+        onReset: @escaping () -> Void
+    ) {
+        _cellSize = State(initialValue: cellSize)
+        _contrast = State(initialValue: contrast)
+        _brightness = State(initialValue: brightness)
+        _saturation = State(initialValue: saturation)
+        _colorMode = State(initialValue: colorMode)
+        _paletteName = State(initialValue: paletteName)
+        _paletteSwatches = State(initialValue: paletteSwatches)
+        _originalLayerEnabled = State(initialValue: originalLayerEnabled)
+        _originalLayerOpacity = State(initialValue: originalLayerOpacity)
+        _keepOriginalMedia = State(initialValue: keepOriginalMedia)
+        _theme = State(initialValue: theme)
+        self.onCellSize = onCellSize
+        self.onContrast = onContrast
+        self.onBrightness = onBrightness
+        self.onSaturation = onSaturation
+        self.onColorMode = onColorMode
+        self.onPalette = onPalette
+        self.onOriginalLayerEnabled = onOriginalLayerEnabled
+        self.onOriginalLayerOpacity = onOriginalLayerOpacity
+        self.onKeepOriginalMedia = onKeepOriginalMedia
+        self.onTheme = onTheme
+        self.onReset = onReset
+    }
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section("Image") {
+                    tuningSlider(
+                        "Cell",
+                        value: $cellSize,
+                        range: Double(RealtimeRenderLimits.minimumCellSize)...28
+                    )
+                    tuningSlider("Contrast", value: $contrast, range: 60...180)
+                    tuningSlider("Bright", value: $brightness, range: -40...40)
+                    tuningSlider("Saturate", value: $saturation, range: 0...180)
+                }
+
+                Section("Color") {
+                    Picker("Color Mode", selection: $colorMode) {
+                        Text("Full Color").tag("Full Color")
+                        Text("Monochrome").tag("Monochrome")
+                        Text("Theme Palette").tag("Theme Palette")
+                    }
+                    .pickerStyle(.menu)
+                    if colorMode == "Theme Palette" {
+                        Picker("Palette", selection: $paletteName) {
+                            ForEach(paletteSwatches.keys.sorted(), id: \.self) { name in
+                                Text(name).tag(name)
+                            }
+                        }
+                        .pickerStyle(.menu)
+                        HStack(spacing: 8) {
+                            ForEach(paletteSwatches[paletteName] ?? [], id: \.self) { hex in
+                                Circle().fill(Color(hex: hex)).frame(width: 22, height: 22)
+                            }
+                        }
+                    }
+                }
+
+                Section("Original Layer") {
+                    Toggle("Show Original", isOn: $originalLayerEnabled)
+                    if originalLayerEnabled {
+                        tuningSlider("Opacity", value: $originalLayerOpacity, range: 0...100, suffix: "%")
+                    }
+                }
+
+                Section("Capture") {
+                    Toggle("Save Original Media", isOn: $keepOriginalMedia)
+                }
+
+                Section("Appearance") {
+                    Picker("App Theme", selection: $theme) {
+                        ForEach(AppTheme.allCases, id: \.rawValue) { option in
+                            Text(option.title).tag(option)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+            }
+            .navigationTitle("Tune")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("Reset", action: reset)
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("Done") { dismiss() }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+        .onChange(of: cellSize, perform: onCellSize)
+        .onChange(of: contrast, perform: onContrast)
+        .onChange(of: brightness, perform: onBrightness)
+        .onChange(of: saturation, perform: onSaturation)
+        .onChange(of: colorMode, perform: onColorMode)
+        .onChange(of: paletteName, perform: onPalette)
+        .onChange(of: originalLayerEnabled, perform: onOriginalLayerEnabled)
+        .onChange(of: originalLayerOpacity, perform: onOriginalLayerOpacity)
+        .onChange(of: keepOriginalMedia, perform: onKeepOriginalMedia)
+        .onChange(of: theme, perform: onTheme)
+    }
+
+    private func tuningSlider(_ title: String, value: Binding<Double>, range: ClosedRange<Double>, suffix: String = "") -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title)
+                Spacer()
+                Text("\(Int(value.wrappedValue))\(suffix)")
+                    .foregroundColor(.secondary)
+                    .monospacedDigit()
+            }
+            Slider(value: value, in: range, step: 1)
+        }
+    }
+
+    private func reset() {
+        cellSize = 12
+        contrast = 118
+        brightness = 0
+        saturation = 118
+        originalLayerEnabled = true
+        originalLayerOpacity = 30
+        colorMode = "Full Color"
+        paletteName = "UISDC 01 · Harbor"
+        onReset()
+    }
+
+}
+
+private extension Color {
+    init(hex: String) {
+        let value = UInt32(hex, radix: 16) ?? 0
+        self.init(
+            .sRGB,
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255,
+            opacity: 1
+        )
     }
 }
 
@@ -2158,7 +3818,12 @@ final class StyleSheetViewController: UIViewController, UIColorPickerViewControl
         colorSwitch.addTarget(self, action: #selector(colorChanged), for: .valueChanged)
         originalLayerSwitch.addTarget(self, action: #selector(originalLayerChanged), for: .valueChanged)
 
-        configureSlider(cellSlider, minimum: 1, maximum: 28, action: #selector(cellChanged))
+        configureSlider(
+            cellSlider,
+            minimum: Float(RealtimeRenderLimits.minimumCellSize),
+            maximum: 28,
+            action: #selector(cellChanged)
+        )
         configureSlider(contrastSlider, minimum: 60, maximum: 180, action: #selector(contrastChanged))
         configureSlider(brightnessSlider, minimum: -40, maximum: 40, action: #selector(brightnessChanged))
         configureSlider(ditherSlider, minimum: 0, maximum: 100, action: #selector(ditherChanged))
@@ -3021,6 +4686,230 @@ final class RetroViewfinderChromeView: UIView {
         points.forEach { point in
             UIBezierPath(ovalIn: CGRect(x: point.x - 3, y: point.y - 3, width: 6, height: 6)).fill()
         }
+    }
+}
+
+private final class CameraPreviewVignetteView: UIView {
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext(), !rect.isEmpty else { return }
+        let colors = [
+            UIColor.black.withAlphaComponent(0).cgColor,
+            UIColor.black.withAlphaComponent(0).cgColor,
+            UIColor.black.withAlphaComponent(0.24).cgColor,
+            UIColor.black.withAlphaComponent(0.55).cgColor
+        ] as CFArray
+        guard let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: colors,
+            locations: [0, 0.48, 0.76, 1]
+        ) else { return }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        let radius = sqrt(rect.midX * rect.midX + rect.midY * rect.midY)
+        context.drawRadialGradient(
+            gradient,
+            startCenter: center,
+            startRadius: 0,
+            endCenter: center,
+            endRadius: radius,
+            options: [.drawsAfterEndLocation]
+        )
+    }
+}
+
+private final class FilterWheelControl: UIControl {
+    var style: ASCIIStyle = .characters { didSet { refreshIcons() } }
+    var onStep: ((Int) -> Void)?
+
+    private let previousIcon = UIImageView()
+    private let selectedIcon = UIImageView()
+    private let nextIcon = UIImageView()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(white: 0.08, alpha: 1)
+        layer.cornerRadius = 9
+        layer.borderWidth = 1
+        layer.borderColor = UIColor(white: 0.42, alpha: 1).cgColor
+        clipsToBounds = true
+        [previousIcon, selectedIcon, nextIcon].forEach {
+            $0.contentMode = .scaleAspectFit
+            addSubview($0)
+        }
+        previousIcon.tintColor = UIColor(white: 0.62, alpha: 1)
+        selectedIcon.tintColor = UIColor(red: 0.98, green: 0.68, blue: 0.24, alpha: 1)
+        nextIcon.tintColor = UIColor(white: 0.62, alpha: 1)
+        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
+        addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleTap(_:))))
+        isAccessibilityElement = true
+        accessibilityLabel = "Filter wheel"
+        accessibilityTraits = .adjustable
+        refreshIcons()
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        previousIcon.frame = CGRect(x: (bounds.width - 18) / 2, y: 9, width: 18, height: 18)
+        selectedIcon.frame = CGRect(x: (bounds.width - 30) / 2, y: (bounds.height - 30) / 2, width: 30, height: 30)
+        nextIcon.frame = CGRect(x: (bounds.width - 18) / 2, y: bounds.height - 27, width: 18, height: 18)
+    }
+
+    override func draw(_ rect: CGRect) {
+        let border = UIBezierPath()
+        border.move(to: CGPoint(x: 7, y: rect.midY - 19))
+        border.addLine(to: CGPoint(x: rect.maxX - 7, y: rect.midY - 19))
+        border.move(to: CGPoint(x: 7, y: rect.midY + 19))
+        border.addLine(to: CGPoint(x: rect.maxX - 7, y: rect.midY + 19))
+        UIColor(white: 0.34, alpha: 1).setStroke()
+        border.lineWidth = 1
+        border.stroke()
+    }
+
+    private func refreshIcons() {
+        let styles = ASCIIStyle.allCases
+        guard let index = styles.firstIndex(of: style) else { return }
+        previousIcon.image = styles[(index - 1 + styles.count) % styles.count].icon
+        selectedIcon.image = style.icon
+        nextIcon.image = styles[(index + 1) % styles.count].icon
+        accessibilityValue = style.title
+    }
+
+    @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+        guard gesture.state == .changed else { return }
+        let distance = gesture.translation(in: self).y
+        guard abs(distance) >= 28 else { return }
+        onStep?(distance < 0 ? 1 : -1)
+        gesture.setTranslation(.zero, in: self)
+    }
+
+    @objc private func handleTap(_ gesture: UITapGestureRecognizer) {
+        onStep?(gesture.location(in: self).y < bounds.midY ? -1 : 1)
+    }
+
+    override func accessibilityIncrement() { onStep?(1) }
+    override func accessibilityDecrement() { onStep?(-1) }
+}
+
+private final class RetroParameterDial: UIControl {
+    let title: String
+    let minimum: CGFloat
+    let maximum: CGFloat
+    var value: CGFloat = 0 { didSet { setNeedsDisplay() } }
+    var valueColor = UIColor.systemOrange { didSet { setNeedsDisplay() } }
+    var textColor = UIColor.white { didSet { setNeedsDisplay() } }
+    var showsValueInCenter = false { didSet { setNeedsDisplay() } }
+    var onValueChanged: ((CGFloat) -> Void)?
+
+    private let startAngle = CGFloat.pi * 0.75
+    private let sweepAngle = CGFloat.pi * 1.5
+
+    init(title: String, minimum: CGFloat, maximum: CGFloat) {
+        self.title = title
+        self.minimum = minimum
+        self.maximum = maximum
+        super.init(frame: .zero)
+        isAccessibilityElement = true
+        accessibilityLabel = title
+        accessibilityTraits = .adjustable
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func draw(_ rect: CGRect) {
+        guard let context = UIGraphicsGetCurrentContext() else { return }
+        context.clear(rect)
+        let side = min(rect.width, rect.height)
+        let center = CGPoint(x: rect.midX, y: rect.midY - 5)
+        let radius = side * 0.43
+        let fraction = min(1, max(0, (value - minimum) / max(1, maximum - minimum)))
+
+        context.setLineCap(.round)
+        for tick in 0...36 {
+            let progress = CGFloat(tick) / 36
+            let angle = startAngle + progress * sweepAngle
+            let major = tick % 9 == 0
+            let inner = radius - (major ? 9 : 5)
+            let p1 = CGPoint(x: center.x + cos(angle) * inner, y: center.y + sin(angle) * inner)
+            let p2 = CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
+            context.setStrokeColor(UIColor(white: major ? 0.94 : 0.72, alpha: major ? 0.8 : 0.48).cgColor)
+            context.setLineWidth(major ? 2.5 : 1.3)
+            context.move(to: p1)
+            context.addLine(to: p2)
+            context.strokePath()
+        }
+
+        let pointerAngle = startAngle + fraction * sweepAngle
+        let pointerInner = radius - 15
+        context.setStrokeColor(valueColor.cgColor)
+        context.setLineWidth(3.5)
+        context.move(to: CGPoint(x: center.x + cos(pointerAngle) * pointerInner, y: center.y + sin(pointerAngle) * pointerInner))
+        context.addLine(to: CGPoint(x: center.x + cos(pointerAngle) * (radius + 2), y: center.y + sin(pointerAngle) * (radius + 2)))
+        context.strokePath()
+
+        let markCount = side < 100 ? 4 : 6
+        for mark in 0...markCount {
+            let progress = CGFloat(mark) / CGFloat(markCount)
+            let angle = startAngle + progress * sweepAngle
+            let number = Int((minimum + progress * (maximum - minimum)).rounded())
+            let text = "\(number)" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.monospacedDigitSystemFont(ofSize: max(7, side * 0.055), weight: .medium),
+                .foregroundColor: UIColor(white: 0.82, alpha: 0.88)
+            ]
+            let size = text.size(withAttributes: attributes)
+            let labelRadius = radius * 0.6
+            text.draw(
+                at: CGPoint(x: center.x + cos(angle) * labelRadius - size.width / 2,
+                            y: center.y + sin(angle) * labelRadius - size.height / 2),
+                withAttributes: attributes
+            )
+        }
+        if showsValueInCenter {
+            let valueText = "\(Int(value.rounded()))" as NSString
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: UIFont.monospacedDigitSystemFont(ofSize: max(11, min(16, side * 0.16)), weight: .bold),
+                .foregroundColor: textColor
+            ]
+            let size = valueText.size(withAttributes: attributes)
+            valueText.draw(
+                at: CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2),
+                withAttributes: attributes
+            )
+        } else {
+            context.setFillColor(UIColor(white: 0.84, alpha: 1).cgColor)
+            context.fillEllipse(in: CGRect(x: center.x - 4, y: center.y - 4, width: 8, height: 8))
+        }
+
+        let caption = title as NSString
+        let captionAttributes: [NSAttributedString.Key: Any] = [
+            .font: UIFont.monospacedSystemFont(ofSize: max(8, side * 0.075), weight: .semibold),
+            .foregroundColor: textColor
+        ]
+        let captionSize = caption.size(withAttributes: captionAttributes)
+        caption.draw(at: CGPoint(x: rect.midX - captionSize.width / 2, y: rect.maxY - captionSize.height - 2), withAttributes: captionAttributes)
+        accessibilityValue = "\(Int(value.rounded()))\(showsValueInCenter ? " percent" : "")"
+    }
+
+    override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        updateValue(at: touch.location(in: self))
+        return true
+    }
+
+    override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
+        updateValue(at: touch.location(in: self))
+        return true
+    }
+
+    private func updateValue(at point: CGPoint) {
+        let center = CGPoint(x: bounds.midX, y: bounds.midY - 5)
+        var angle = atan2(point.y - center.y, point.x - center.x) - startAngle
+        angle.formTruncatingRemainder(dividingBy: 2 * .pi)
+        if angle < 0 { angle += 2 * .pi }
+        let fraction = min(1, max(0, angle / sweepAngle))
+        value = minimum + fraction * (maximum - minimum)
+        onValueChanged?(value)
+        sendActions(for: .valueChanged)
     }
 }
 
